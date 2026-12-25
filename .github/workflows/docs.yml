@@ -1,0 +1,82 @@
+name: Docs & Manifest Validation
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  validate-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install validation and MkDocs dependencies
+        run: |
+          pip install --quiet pyyaml mkdocs-material pymdown-extensions
+
+      - name: Validate YAML manifests
+        run: |
+          python3 - <<'EOF'
+          import glob, sys, yaml
+
+          files = sorted(
+              glob.glob("manifests/**/*.yaml", recursive=True)
+              + glob.glob(".github/workflows/*.yml")
+          )
+          errors = 0
+          for path in files:
+              try:
+                  with open(path, "r", encoding="utf-8") as fh:
+                      list(yaml.safe_load_all(fh))
+              except Exception as exc:
+                  print(f"ERROR in {path}: {exc}", file=sys.stderr)
+                  errors += 1
+          if errors:
+              sys.exit(1)
+          print(f"Validated {len(files)} YAML files successfully.")
+          EOF
+
+      - name: Build MkDocs site (strict)
+        run: mkdocs build --strict
+
+      - name: Configure GitHub Pages
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: validate-and-build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
