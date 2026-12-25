@@ -4,76 +4,13 @@ DentAI K8s Platform is structured into **seven cleanly separated Kubernetes laye
 
 ## End-to-End Architecture
 
-```mermaid
-flowchart TB
-    Client["Mobile / Web Client<br/>(HTTPS + SSE Stream)"] --> Ingress["Layer 05 · API Gateway / Ingress<br/>(TLS, JWT Auth, Rate Limit, SSE Buffering Off)"]
-    Ingress --> Orch["Layer 05 · AI Orchestrator<br/>(FastAPI · arm64 CPU · HPA)"]
-
-    subgraph L04["Layer 04 · Privacy & Clinical Guardrails (dentai-ai)"]
-        Presidio["Microsoft Presidio<br/>Analyzer + Anonymizer"]
-        ClinicalRules["Clinical Policy Engine<br/>(Red-Flag & Non-Diagnosis)"]
-    end
-
-    subgraph L03["Layer 03 · Hybrid RAG & Memory (dentai-ai)"]
-        Valkey[("Valkey<br/>Session & Semantic Cache")]
-        Embed["BGE-M3<br/>Embeddings"]
-        PG[("PostgreSQL + pgvector<br/>HNSW + Full-Text BM25")]
-        Rerank["BGE-Reranker-v2-M3"]
-    end
-
-    subgraph L02["Layer 02 · Inference Plane (dentai-gpu · amd64 Spot)"]
-        LiteLLM["LiteLLM Proxy<br/>(Model Routing + Bedrock Fallback)"]
-        vLLM["vLLM Engine<br/>(MedGemma 2 / Qwen3)"]
-        S3[("S3 Model Weights<br/>(s5cmd initContainer)")]
-    end
-
-    subgraph L06["Layer 06 · Observability & Eval (dentai-obs)"]
-        Prom["Prometheus + Grafana<br/>(TTFT, TPOT, KV-Cache)"]
-        Langfuse["Langfuse<br/>(Traces, Scores, Prompt Versions)"]
-    end
-
-    Orch --> Presidio
-    Orch --> ClinicalRules
-    Orch --> Valkey
-    Orch --> Embed --> PG --> Rerank --> Orch
-    Orch --> LiteLLM --> vLLM
-    S3 -. fast pull .-> vLLM
-    vLLM -. /metrics .-> Prom
-    Orch -. OTel / SDK .-> Langfuse
-```
+![DentAI K8s Platform — System Architecture](../assets/diagrams/system-architecture.png)
 
 ---
 
 ## Request Lifecycle (SSE Streaming Flow)
 
-```mermaid
-sequenceDiagram
-    autonumber
-    participant U as Mobile/Web Client
-    participant G as API Gateway (SSE)
-    participant O as AI Orchestrator
-    participant P as Presidio (PHI/PII)
-    participant R as Hybrid RAG (pgvector)
-    participant L as LiteLLM -> vLLM (GPU)
-
-    U->>G: POST /v1/chat/stream (Bearer JWT)
-    G->>O: Forward request (buffering disabled)
-    O->>P: Analyze & anonymize user prompt
-    P-->>O: Masked prompt + entity map
-    O->>O: Deterministic red-flag symptom check
-    alt Red-flag dental emergency detected
-        O-->>U: Immediate SSE emergency escalation + disclaimer
-    else Safe informational / clinical workflow query
-        O->>R: Hybrid search (BGE-M3 vector + BM25) -> Rerank top-k
-        R-->>O: Grounded dental knowledge chunks + citations
-        O->>L: OpenAI-compatible streaming chat completion
-        loop Token stream
-            L-->>O: Token delta
-            O-->>U: SSE event: token
-        end
-        O-->>U: SSE event: citations & clinical disclaimer
-    end
-```
+![SSE Request Lifecycle & Clinical Safety Pipeline](../assets/diagrams/request-flow.png)
 
 ---
 

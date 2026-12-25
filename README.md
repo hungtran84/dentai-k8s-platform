@@ -13,44 +13,7 @@ Production-grade **Dental & Healthcare GenAI MVP** running self-hosted open-weig
 
 ## Architecture Overview
 
-```mermaid
-flowchart LR
-    Mobile["Mobile / Web Client<br/>(SSE Streaming)"] --> GW["API Gateway / Ingress<br/>(TLS + Rate Limit + SSE)"]
-    GW --> Orch["AI Orchestrator<br/>(FastAPI · arm64 CPU)"]
-
-    subgraph Guardrails["Layer 04 · Privacy & Clinical Guardrails"]
-        Presidio["Presidio Analyzer<br/>& Anonymizer (PHI/PII)"]
-        Policy["Clinical Safety Policy<br/>(Red-Flag & Non-Diagnosis)"]
-    end
-
-    subgraph RAG["Layer 03 · Hybrid RAG & Memory"]
-        Embed["BGE-M3 Embeddings"]
-        Rerank["BGE-Reranker-v2-M3"]
-        PG[("PostgreSQL + pgvector<br/>(HNSW + BM25)")]
-        Valkey[("Valkey<br/>(Session & Semantic Cache)")]
-    end
-
-    subgraph Inference["Layer 02 · Self-Hosted Inference (GPU Spot)"]
-        LiteLLM["LiteLLM Proxy<br/>(Routing + Fallback)"]
-        vLLM["vLLM Serving<br/>(MedGemma 2 E4B / 26B MoE<br/>or Qwen3-30B-A3B)"]
-        S3[("S3 Model Cache<br/>(s5cmd fast cold-start)")]
-    end
-
-    subgraph Obs["Layer 06 · Observability & Eval"]
-        Prom["Prometheus + Grafana<br/>(TTFT / TPOT / KV-Cache)"]
-        Langfuse["Langfuse<br/>(LLM Tracing & Evals)"]
-    end
-
-    Orch --> Presidio
-    Orch --> Policy
-    Orch --> Embed --> PG
-    PG --> Rerank --> Orch
-    Orch --> Valkey
-    Orch --> LiteLLM --> vLLM
-    S3 -. initContainer .-> vLLM
-    vLLM -. metrics .-> Prom
-    Orch -. traces .-> Langfuse
-```
+![DentAI K8s Platform — System Architecture](docs/assets/diagrams/system-architecture.png)
 
 ---
 
