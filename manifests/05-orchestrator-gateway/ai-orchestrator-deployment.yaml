@@ -1,0 +1,108 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ai-orchestrator-config
+  namespace: dentai-ai
+data:
+  VLLM_BASE_URL: "http://vllm-medgemma-e4b.dentai-gpu.svc.cluster.local:8000/v1"
+  VLLM_MODEL: "medgemma-e4b"
+  PRESIDIO_ANALYZER_URL: "http://presidio-analyzer.dentai-ai.svc.cluster.local:3000"
+  PRESIDIO_ANONYMIZER_URL: "http://presidio-anonymizer.dentai-ai.svc.cluster.local:3000"
+  EMBEDDINGS_URL: "http://embeddings-bge-m3.dentai-ai.svc.cluster.local:8080"
+  RERANKER_URL: "http://reranker-bge-v2-m3.dentai-ai.svc.cluster.local:8080"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ai-orchestrator
+  namespace: dentai-ai
+  labels:
+    app.kubernetes.io/name: ai-orchestrator
+    app.kubernetes.io/part-of: dentai-k8s-platform
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ai-orchestrator
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ai-orchestrator
+    spec:
+      serviceAccountName: ai-orchestrator-sa
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+      containers:
+        - name: ai-orchestrator
+          # Build and push from services/ai-orchestrator/Dockerfile
+          image: ghcr.io/hungtran84/dentai-orchestrator:0.1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: ai-orchestrator-config
+          volumeMounts:
+            - name: guardrails-policy
+              mountPath: /etc/dentai/guardrails
+              readOnly: true
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 20
+      volumes:
+        - name: guardrails-policy
+          configMap:
+            name: clinical-guardrails-policy
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ai-orchestrator
+  namespace: dentai-ai
+  labels:
+    app.kubernetes.io/name: ai-orchestrator
+spec:
+  selector:
+    app.kubernetes.io/name: ai-orchestrator
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: ai-orchestrator-hpa
+  namespace: dentai-ai
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: ai-orchestrator
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70

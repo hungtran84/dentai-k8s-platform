@@ -1,0 +1,69 @@
+site_name: DentAI K8s Platform
+site_description: Production-grade Dental & Healthcare GenAI MVP on Kubernetes with vLLM, MedGemma 2, Karpenter GPU Spot, Hybrid RAG, and Clinical Safety Guardrails.
+site_url: https://hungtran84.github.io/dentai-k8s-platform/
+repo_name: hungtran84/dentai-k8s-platform
+repo_url: https://github.com/hungtran84/dentai-k8s-platform
+edit_uri: edit/main/docs/
+
+theme:
+  name: material
+  language: en
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - navigation.indexes
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.code.annotate
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: teal
+      accent: cyan
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: teal
+      accent: cyan
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+
+nav:
+  - Home: index.md
+  - Architecture:
+      - System Overview: architecture/overview.md
+      - Model Selection: architecture/model-selection.md
+      - Security & Compliance: architecture/security-compliance.md
+  - Deployment:
+      - On-Demand Guide: deployment/on-demand-guide.md
+  - Operations:
+      - FinOps & GPU Spot: operations/cost-finops.md
+      - Observability & Evals: operations/observability-eval.md
+  - Roadmap: roadmap.md

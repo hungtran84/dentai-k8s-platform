@@ -1,0 +1,25 @@
+# Ingress configured for Server-Sent Events (SSE) token streaming with buffering disabled
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ai-orchestrator-sse
+  namespace: dentai-ai
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-cache: "off"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "300"
+    nginx.ingress.kubernetes.io/limit-rps: "20"
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: api.dentai.example.com
+      http:
+        paths:
+          - path: /v1/chat
+            pathType: Prefix
+            backend:
+              service:
+                name: ai-orchestrator
+                port:
+                  number: 8080

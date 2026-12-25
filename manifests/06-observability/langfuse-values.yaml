@@ -1,0 +1,20 @@
+# Helm values for self-hosted Langfuse (LLM Tracing & Clinical Golden-Set Evals)
+langfuse:
+  salt:
+    secretKeyRef:
+      name: langfuse-secrets
+      key: salt
+  nextauth:
+    url: https://langfuse.dentai.example.com
+    secret:
+      secretKeyRef:
+        name: langfuse-secrets
+        key: nextauth-secret
+  web:
+    resources:
+      requests:
+        cpu: 250m
+        memory: 512Mi
+      limits:
+        cpu: "1"
+        memory: 1Gi

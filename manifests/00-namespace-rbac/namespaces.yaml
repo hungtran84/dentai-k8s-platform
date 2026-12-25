@@ -1,0 +1,22 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: dentai-ai
+  labels:
+    app.kubernetes.io/part-of: dentai-k8s-platform
+    pod-security.kubernetes.io/enforce: baseline
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: dentai-gpu
+  labels:
+    app.kubernetes.io/part-of: dentai-k8s-platform
+    workload-type: gpu-inference
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: dentai-obs
+  labels:
+    app.kubernetes.io/part-of: dentai-k8s-platform

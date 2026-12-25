@@ -1,0 +1,19 @@
+# Helm values for nvdp/nvidia-device-plugin
+# Install:
+#   helm upgrade --install nvidia-device-plugin nvdp/nvidia-device-plugin \
+#     --namespace kube-system -f manifests/01-infra-gpu/nvidia-device-plugin-values.yaml
+nodeSelector:
+  workload-type: gpu-inference
+
+tolerations:
+  - key: nvidia.com/gpu
+    operator: Exists
+    effect: NoSchedule
+
+config:
+  default: default
+  map:
+    default: |-
+      version: v1
+      flags:
+        migStrategy: none

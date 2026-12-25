@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# MkDocs build output
+site/
+
+# Kubernetes / Secrets / Local env
+*.kubeconfig
+*.secret.yaml
+.env
+.env.*
+!.env.example
+
+# OS & Editors
+.DS_Store
+.vscode/
+.idea/
+*.swp

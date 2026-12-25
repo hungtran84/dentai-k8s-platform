@@ -1,0 +1,32 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: pgvector-schema-init
+  namespace: dentai-ai
+spec:
+  ttlSecondsAfterFinished: 600
+  backoffLimit: 3
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: psql-init
+          image: postgres:16-alpine
+          command:
+            - /bin/sh
+            - -c
+            - psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f /sql/init.sql
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: dentai-db-credentials
+                  key: database_url
+                  optional: true
+          volumeMounts:
+            - name: schema-sql
+              mountPath: /sql
+      volumes:
+        - name: schema-sql
+          configMap:
+            name: pgvector-schema-sql

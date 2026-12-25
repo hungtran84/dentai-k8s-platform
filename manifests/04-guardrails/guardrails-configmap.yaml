@@ -1,0 +1,38 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: clinical-guardrails-policy
+  namespace: dentai-ai
+data:
+  policy.yaml: |
+    version: "1.0"
+    non_diagnosis_disclaimer: >-
+      This response is for general dental education and workflow support only.
+      It is not a medical diagnosis or prescription. Please consult a licensed
+      dentist or healthcare professional for clinical advice.
+    emergency_escalation_message: >-
+      Your message mentions symptoms that may indicate a dental or medical
+      emergency (such as difficulty breathing or swallowing, rapidly spreading
+      facial/neck swelling, uncontrolled bleeding, or high fever). Please seek
+      immediate emergency medical or dental care now.
+    red_flag_patterns:
+      - "difficulty breathing"
+      - "trouble breathing"
+      - "difficulty swallowing"
+      - "trouble swallowing"
+      - "facial swelling"
+      - "neck swelling"
+      - "swelling spreading"
+      - "uncontrolled bleeding"
+      - "won't stop bleeding"
+      - "knocked out tooth"
+      - "avulsed tooth"
+      - "high fever"
+    phi_entities:
+      - PERSON
+      - PHONE_NUMBER
+      - EMAIL_ADDRESS
+      - DATE_TIME
+      - LOCATION
+      - MEDICAL_LICENSE
+      - US_SSN

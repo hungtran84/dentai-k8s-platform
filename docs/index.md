@@ -1,0 +1,38 @@
+# DentAI K8s Platform
+
+Welcome to **DentAI K8s Platform** — a production-grade, self-hosted **Dental & Healthcare GenAI MVP** built on Kubernetes.
+
+This platform demonstrates how an SRE / Platform Engineering team can serve domain-specific open-weight medical LLMs (**MedGemma 2**, **Qwen3**) on AWS EKS using **vLLM**, **Karpenter GPU Spot**, **Hybrid RAG (pgvector)**, **Microsoft Presidio PHI/PII redaction**, and **clinical safety guardrails** — while keeping idle GPU spend near zero.
+
+---
+
+## MVP Scope & Use Cases
+
+| Persona | Use Case | Safety Boundary |
+|---|---|---|
+| **Dental Clinician** | Post-op instruction drafting, material & CAD/CAM workflow lookup, clinical terminology explanation, multilingual patient handouts | Citation-backed answers grounded in curated dental knowledge; clinician remains final decision-maker |
+| **Patient (Mobile / Web)** | Pre-visit preparation, post-extraction/implant care education, oral hygiene Q&A, clinic FAQ | **Strict non-diagnosis**: never diagnoses, never prescribes dosages, escalates red-flag symptoms immediately |
+
+!!! warning "Clinical Safety Principle"
+    This platform is an **informational & workflow assistant**, not a Software as a Medical Device (SaMD). All patient-facing outputs enforce deterministic red-flag escalation, source citations, and explicit non-diagnosis disclaimers.
+
+---
+
+## Architectural Pillars
+
+1. **Compute Isolation (`arm64` CPU vs `amd64` GPU Spot):** Application services, RAG, guardrails, and observability run on cost-effective `arm64` (Graviton) nodes; only vLLM inference pods schedule onto tainted `amd64` NVIDIA GPU Spot nodes managed by Karpenter.
+2. **Self-Hosted Open-Weight Inference:** OpenAI-compatible vLLM endpoints with PagedAttention, Automatic Prefix Caching, and `s5cmd` S3 model pre-staging for 2–3 minute Spot cold starts.
+3. **Hybrid RAG + Semantic Caching:** PostgreSQL (`pgvector` HNSW + `tsvector` BM25) combined with `BGE-M3` embeddings, `bge-reranker-v2-m3`, and Valkey caching.
+4. **Defense-in-Depth Privacy & Guardrails:** Microsoft Presidio masks PHI/PII before LLM inference; policy guardrails detect red-flag dental emergencies before and after generation.
+5. **On-Demand Deployment:** Modular Kubernetes manifests and Helm values under `manifests/` deploy cleanly per layer via `make`, `kubectl`, and `helm`.
+
+---
+
+## Quick Navigation
+
+- [System Overview](architecture/overview.md) — End-to-end architecture, SSE streaming flow, and node isolation
+- [Model Selection](architecture/model-selection.md) — Open-weight medical & multilingual model comparison
+- [Security & Compliance](architecture/security-compliance.md) — HIPAA/GDPR controls, PHI redaction, and clinical safety
+- [On-Demand Deployment Guide](deployment/on-demand-guide.md) — Step-by-step `kubectl` & `helm` rollout
+- [FinOps & GPU Spot](operations/cost-finops.md) — Cost breakdown and scale-to-zero strategy
+- [Observability & Evals](operations/observability-eval.md) — vLLM KPIs, Langfuse tracing, and clinical golden-set evals

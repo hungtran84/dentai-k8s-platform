@@ -1,0 +1,35 @@
+# Helm values for LiteLLM Proxy (Model Routing + Optional Bedrock Judge/Fallback)
+replicaCount: 1
+
+serviceAccount:
+  create: false
+  name: litellm-sa
+
+proxy_config:
+  model_list:
+    - model_name: dental-primary
+      litellm_params:
+        model: openai/medgemma-e4b
+        api_base: http://vllm-medgemma-e4b.dentai-gpu.svc.cluster.local:8000/v1
+        api_key: "EMPTY"
+    - model_name: dental-multilingual
+      litellm_params:
+        model: openai/qwen3-30b-a3b
+        api_base: http://vllm-qwen3-30b.dentai-gpu.svc.cluster.local:8000/v1
+        api_key: "EMPTY"
+    - model_name: eval-judge
+      litellm_params:
+        model: bedrock/anthropic.claude-3-5-sonnet-20241022-v2:0
+        aws_region_name: us-east-1
+  litellm_settings:
+    drop_params: true
+    request_timeout: 60
+    num_retries: 2
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    cpu: "1"
+    memory: 1Gi

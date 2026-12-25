@@ -1,0 +1,37 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pgvector-schema-sql
+  namespace: dentai-ai
+data:
+  init.sql: |
+    CREATE EXTENSION IF NOT EXISTS vector;
+    CREATE EXTENSION IF NOT EXISTS pg_trgm;
+
+    CREATE TABLE IF NOT EXISTS dental_knowledge_chunks (
+        id BIGSERIAL PRIMARY KEY,
+        doc_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        category TEXT NOT NULL,
+        language TEXT NOT NULL DEFAULT 'en',
+        source_url TEXT,
+        content TEXT NOT NULL,
+        metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+        embedding vector(1024) NOT NULL,
+        tsv tsvector GENERATED ALWAYS AS (
+            to_tsvector('simple', coalesce(title, '') || ' ' || coalesce(content, ''))
+        ) STORED,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_dental_chunks_hnsw
+        ON dental_knowledge_chunks
+        USING hnsw (embedding vector_cosine_ops)
+        WITH (m = 16, ef_construction = 64);
+
+    CREATE INDEX IF NOT EXISTS idx_dental_chunks_tsv
+        ON dental_knowledge_chunks
+        USING GIN (tsv);
+
+    CREATE INDEX IF NOT EXISTS idx_dental_chunks_category_lang
+        ON dental_knowledge_chunks (category, language);

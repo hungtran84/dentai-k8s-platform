@@ -1,0 +1,21 @@
+# Optional: Requires KEDA operator installed in the cluster.
+# Automatically scales vLLM to 0 replicas after 15 minutes of zero active requests.
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: vllm-medgemma-e4b-scale-to-zero
+  namespace: dentai-gpu
+spec:
+  scaleTargetRef:
+    name: vllm-medgemma-e4b
+  minReplicaCount: 0
+  maxReplicaCount: 2
+  cooldownPeriod: 900
+  pollingInterval: 30
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus-operated.dentai-obs.svc.cluster.local:9090
+        metricName: vllm_active_requests
+        query: sum(vllm:num_requests_running{service="vllm-medgemma-e4b"} + vllm:num_requests_waiting{service="vllm-medgemma-e4b"})
+        threshold: "1"

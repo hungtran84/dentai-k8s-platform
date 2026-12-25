@@ -1,0 +1,33 @@
+apiVersion: karpenter.k8s.aws/v1
+kind: EC2NodeClass
+metadata:
+  name: gpu-bottlerocket-nvidia
+spec:
+  amiSelectorTerms:
+    - alias: bottlerocket@latest
+  role: KarpenterNodeRole-dentai-cluster
+  subnetSelectorTerms:
+    - tags:
+        karpenter.sh/discovery: dentai-cluster
+  securityGroupSelectorTerms:
+    - tags:
+        karpenter.sh/discovery: dentai-cluster
+  blockDeviceMappings:
+    - deviceName: /dev/xvda
+      ebs:
+        volumeSize: 20Gi
+        volumeType: gp3
+        encrypted: true
+        deleteOnTermination: true
+    - deviceName: /dev/xvdb
+      ebs:
+        # Fast NVMe-backed gp3 volume for container images and cached model weights
+        volumeSize: 150Gi
+        volumeType: gp3
+        iops: 6000
+        throughput: 500
+        encrypted: true
+        deleteOnTermination: true
+  tags:
+    Project: dentai-k8s-platform
+    WorkloadType: gpu-inference
