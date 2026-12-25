@@ -24,7 +24,7 @@ This platform demonstrates how an SRE / Platform Engineering team can serve doma
 2. **Self-Hosted Open-Weight Inference:** OpenAI-compatible vLLM endpoints with PagedAttention, Automatic Prefix Caching, and `s5cmd` S3 model pre-staging for 2–3 minute Spot cold starts.
 3. **Hybrid RAG + Semantic Caching:** PostgreSQL (`pgvector` HNSW + `tsvector` BM25) combined with `BGE-M3` embeddings, `bge-reranker-v2-m3`, and Valkey caching.
 4. **Defense-in-Depth Privacy & Guardrails:** Microsoft Presidio masks PHI/PII before LLM inference; policy guardrails detect red-flag dental emergencies before and after generation.
-5. **On-Demand Deployment:** Modular Kubernetes manifests and Helm values under `manifests/` deploy cleanly per layer via `make`, `kubectl`, and `helm`.
+5. **3-Layer Dependency Model & On-Demand Deployment:** Clean separation into **Layer 1 (Compute & GPU Infra)**, **Layer 2 (Model Inference)**, and **Layer 3 (AI App & Platform)**, deployed on demand via `manifests/00..06`, `make`, `kubectl`, and `helm`.
 
 ---
 

@@ -22,14 +22,28 @@ Production-grade **Dental & Healthcare GenAI MVP** running self-hosted open-weig
 - **Self-Hosted Medical & Multilingual LLMs:** OpenAI-compatible inference powered by **vLLM** with PagedAttention and Automatic Prefix Caching. Supports **MedGemma 2 E4B** (single NVIDIA L4 24 GB), **MedGemma 2 26B MoE** (4-bit on L40S 48 GB), and **Qwen3-30B-A3B** (AWQ multilingual).
 - **FinOps-First GPU Spot & Scale-to-Zero:** Karpenter provisions `amd64` Bottlerocket GPU Spot nodes (`g6.2xlarge`, `g6.xlarge`, `g5.2xlarge`) on demand and consolidates them within minutes when idle. Pre-staging weights on S3 with `s5cmd` keeps cold starts to **2–3 minutes**, bringing occasional PoC/MVP GPU costs down to **~$15–$35/month**.
 - **Privacy & Clinical Safety by Design:** Every prompt passes through **Microsoft Presidio** for PHI/PII redaction before reaching the LLM, paired with deterministic red-flag dental symptom escalation (e.g., facial swelling, airway compromise, uncontrolled bleeding) and mandatory citation + non-diagnosis disclaimers.
-- **On-Demand Layered Deployment:** Every architectural layer lives in its own folder under `manifests/` and deploys cleanly via `Makefile`, `kubectl`, and `helm`.
+- **3-Layer Dependency Architecture & On-Demand Deployment:** Structured into **3 real dependency layers** (**Layer 1: Compute & GPU Infra** ← **Layer 2: Model Inference** ← **Layer 3: AI App & Platform**), with `manifests/00..06` organized as a clean on-demand `Makefile` / `kubectl` / `helm` deployment sequence.
 
 ---
 
-## Repository Structure
+## Repository Structure (3-Layer Architecture)
 
-| Layer / Path | Component | Purpose |
-|---|---|---|
+The platform follows a strict **3-layer dependency model** (`Layer 3 → Layer 2 → Layer 1`), while `manifests/00..06` provide the ordered on-demand deployment sequence:
+
+| Architecture Layer | Deploy Step (`manifests/`) | Component | Purpose |
+|---|---|---|---|
+| **Layer 1: Compute & GPU Infra** | `00-namespace-rbac/` | Namespaces, RBAC, NetworkPolicies | Isolation & IRSA foundation between CPU app and GPU inference planes |
+| **Layer 1: Compute & GPU Infra** | `01-infra-gpu/` | Karpenter EC2NodeClass & Spot NodePool, NVIDIA Device Plugin | On-demand `amd64` NVIDIA GPU Spot provisioning (`g6`/`g6e`) with taints |
+| **Layer 2: Model Inference** | `02-inference-vllm/` | vLLM (MedGemma 2 / Qwen3), LiteLLM, KEDA | Self-hosted inference, S3 `s5cmd` weight loader, scale-to-zero (depends on L1) |
+| **Layer 3: AI App & Platform** | `03-rag-data/` | pgvector schema/init, BGE-M3, Reranker, Valkey | Hybrid vector + full-text dental knowledge retrieval & caching |
+| **Layer 3: AI App & Platform** | `04-guardrails/` | Presidio Analyzer/Anonymizer, Clinical Safety Rules | PHI/PII masking and deterministic red-flag clinical safety enforcement |
+| **Layer 3: AI App & Platform** | `05-orchestrator-gateway/` | FastAPI AI Orchestrator, SSE Ingress | End-to-end streaming orchestration with HPA (calls L2 for inference) |
+| **Layer 3: AI App & Platform** | `06-observability/` | ServiceMonitor, PrometheusRule, Grafana CM, Langfuse | TTFT/TPOT/KV-cache dashboards, SLO alerts, and LLM tracing |
+| **App & Tooling** | `services/ai-orchestrator/` | Minimal FastAPI MVP service | Runnable SSE streaming orchestrator with Presidio + vLLM hooks |
+| **App & Tooling** | `scripts/` | `sync-weights-to-s3.sh`, `smoke-test.sh` | Model weight mirroring and end-to-end SSE smoke tests |
+| **Documentation** | `docs/` & `mkdocs.yml` | MkDocs Material site | Architecture, security, FinOps, and deployment documentation |
+
+---|---|---|
 | `manifests/00-namespace-rbac/` | Namespaces, RBAC, NetworkPolicies | Strict isolation between CPU app workloads and GPU inference pods |
 | `manifests/01-infra-gpu/` | Karpenter EC2NodeClass & NodePool, NVIDIA Device Plugin | On-demand `amd64` NVIDIA GPU Spot provisioning with taints |
 | `manifests/02-inference-vllm/` | vLLM (MedGemma 2 / Qwen3), LiteLLM, KEDA | Self-hosted inference, S3 `s5cmd` weight loader, scale-to-zero |
@@ -50,28 +64,20 @@ Production-grade **Dental & Healthcare GenAI MVP** running self-hosted open-weig
 - Existing PostgreSQL instance with `pgvector` extension enabled (or deploy a dev Postgres pod)
 - S3 bucket with pre-staged model weights (see `scripts/sync-weights-to-s3.sh`)
 
-### Deploy Layer by Layer
+### On-Demand Deployment Sequence (L1 → L2 → L3)
 
 ```bash
-# 1. Namespaces, ServiceAccounts, and NetworkPolicies
+# Layer 1: Compute & GPU Infra (Namespaces/RBAC + Karpenter GPU Spot)
 make deploy-namespaces
-
-# 2. GPU infrastructure (Karpenter Spot NodePool + NVIDIA Device Plugin)
 make deploy-infra-gpu
 
-# 3. Inference layer (vLLM MedGemma 2 E4B + LiteLLM)
+# Layer 2: Model Inference (vLLM MedGemma 2 E4B + LiteLLM)
 make deploy-inference MODEL=medgemma-e4b
 
-# 4. Hybrid RAG layer (pgvector schema, BGE-M3, Reranker, Valkey)
+# Layer 3: AI App & Platform (peer components on arm64 CPU)
 make deploy-rag
-
-# 5. Privacy & Clinical Guardrails (Presidio + Clinical Policy)
 make deploy-guardrails
-
-# 6. AI Orchestrator & SSE Gateway
 make deploy-orchestrator
-
-# 7. Observability (Prometheus ServiceMonitor, Alerts, Grafana Dashboard, Langfuse)
 make deploy-observability
 ```
 

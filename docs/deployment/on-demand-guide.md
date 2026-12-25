@@ -25,30 +25,22 @@ export S3_BUCKET="s3://dentai-model-weights"
 
 ---
 
-## Step 2: Deploy Layer by Layer
+## Step 2: On-Demand Deployment Sequence (L1 → L2 → L3)
 
 === "Using Makefile (Recommended)"
 
     ```bash
-    # Layer 00: Namespaces, RBAC, NetworkPolicies
+    # Layer 1: Compute & GPU Infra (steps 00-01)
     make deploy-namespaces
-
-    # Layer 01: NVIDIA Device Plugin + Karpenter GPU Spot NodePool
     make deploy-infra-gpu
 
-    # Layer 02: vLLM (MedGemma 2 E4B on single L4 Spot)
+    # Layer 2: Model Inference (step 02 — MedGemma 2 E4B on single L4 Spot)
     make deploy-inference MODEL=medgemma-e4b
 
-    # Layer 03: Hybrid RAG (pgvector schema, BGE-M3, Reranker)
+    # Layer 3: AI App & Platform (steps 03-06 — peer components on arm64 CPU)
     make deploy-rag
-
-    # Layer 04: Presidio PHI/PII + Clinical Safety Config
     make deploy-guardrails
-
-    # Layer 05: FastAPI AI Orchestrator + SSE Ingress
     make deploy-orchestrator
-
-    # Layer 06: Prometheus ServiceMonitor, Alerts, Grafana Dashboard
     make deploy-observability
     ```
 

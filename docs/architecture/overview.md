@@ -1,6 +1,12 @@
 # System Architecture Overview
 
-DentAI K8s Platform is structured into **seven cleanly separated Kubernetes layers**, enabling independent scaling, strict network boundaries, and incremental on-demand deployment.
+DentAI K8s Platform is organized around a strict **3-Layer Dependency Architecture** (`Layer 3 → Layer 2 → Layer 1`), separating infrastructure, self-hosted GPU inference, and peer application/platform components:
+
+| Layer | Role & Dependency | Components | Deployment Sequence (`manifests/`) |
+|---|---|---|---|
+| **Layer 1: Compute & GPU Infra** | EKS security & GPU node foundation | Namespaces, IRSA, NetworkPolicies, Karpenter GPU Spot (`g6`/`g6e`), NVIDIA Device Plugin | `00-namespace-rbac/`, `01-infra-gpu/` |
+| **Layer 2: Model Inference** | Self-hosted LLM serving *(depends on L1)* | LiteLLM Proxy, vLLM (`MedGemma 2` / `Qwen3`), S3 `s5cmd` model cache, KEDA Scale 0-1 | `02-inference-vllm/` |
+| **Layer 3: AI App & Platform** | Peer `arm64` CPU services *(depends on L2)* | Gateway & FastAPI Orchestrator, Presidio & Clinical Guardrails, Hybrid RAG (`pgvector`/`BGE-M3`/Valkey), Observability (Prometheus/Grafana/Langfuse) | `03-rag-data/`, `04-guardrails/`, `05-orchestrator-gateway/`, `06-observability/` |
 
 ## End-to-End Architecture
 
