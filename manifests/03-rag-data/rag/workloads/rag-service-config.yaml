@@ -9,10 +9,13 @@ metadata:
     app.kubernetes.io/part-of: dentai-k8s-platform
 data:
   EMBEDDING_PROVIDER: "tei"
-  EMBEDDING_MODEL: "BAAI/bge-m3"
-  EMBEDDING_BASE_URL: "http://embeddings-bge-m3.dentai-ai.svc.cluster.local:8080"
-  EMBEDDING_DIM: "1024"
-  RERANK_PROVIDER: "tei"
+  EMBEDDING_MODEL: "intfloat/multilingual-e5-small"
+  EMBEDDING_BASE_URL: "http://tei-embedding.dentai-ai.svc.cluster.local:8080"
+  EMBEDDING_DIM: "384"
+  # E5 models are trained with instruction prefixes.
+  EMBEDDING_QUERY_PREFIX: "query: "
+  EMBEDDING_DOCUMENT_PREFIX: "passage: "
+  RERANK_PROVIDER: "none"
   RERANK_MODEL: "BAAI/bge-reranker-v2-m3"
   RERANK_BASE_URL: "http://reranker-bge-v2-m3.dentai-ai.svc.cluster.local:8080"
   AWS_REGION: "us-west-2"

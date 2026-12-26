@@ -42,7 +42,7 @@ The **RAG service** (`services/rag-service/`) is the Layer 3 **knowledge and ret
 Because `POST /v1/retrieve` returns plain text chunks plus citations, the orchestrator can send them to **vLLM (MedGemma 2 / Qwen3)** or **AWS Bedrock** without changing the database, ingestion pipeline, or retrieval logic. Switching the answering LLM is a configuration change in the orchestrator.
 
 !!! note "Embedding model lock-in"
-    The vector index is tied to the **embedding** model, not the answering LLM. `kb_chunks.embedding` is `vector(1024)` (BGE-M3 or Titan Text Embeddings V2 with 1024 dimensions). Changing the embedding model or dimension requires a schema change and a full re-index, which is why raw source snapshots should be kept for replay.
+    The vector index is tied to the **embedding** model, not the answering LLM. `kb_chunks.embedding` is `vector(384)` for the default self-hosted `intfloat/multilingual-e5-small` model (use `vector(1024)` for BGE-M3 or Titan Text Embeddings V2). Changing the embedding model or dimension requires a schema change and a full re-index, which is why raw source snapshots should be kept for replay.
 
 ---
 

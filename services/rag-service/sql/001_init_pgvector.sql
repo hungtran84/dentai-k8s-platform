@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS kb_documents (
 CREATE INDEX IF NOT EXISTS idx_kb_documents_source
     ON kb_documents (source);
 
--- Retrieval units. embedding dimension must match EMBEDDING_DIM (1024 for BGE-M3 / Titan v2).
+-- Retrieval units. embedding dimension must match EMBEDDING_DIM (384 for multilingual-e5-small).
 CREATE TABLE IF NOT EXISTS kb_chunks (
     id            BIGSERIAL PRIMARY KEY,
     doc_id        TEXT NOT NULL REFERENCES kb_documents (doc_id) ON DELETE CASCADE,
@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS kb_chunks (
     content       TEXT NOT NULL,
     citation_url  TEXT,
     metadata      JSONB NOT NULL DEFAULT '{}'::jsonb,
-    embedding     vector(1024) NOT NULL,
+    embedding     vector(384) NOT NULL,
     tsv           tsvector GENERATED ALWAYS AS (
         to_tsvector('simple', coalesce(title, '') || ' ' || coalesce(heading_path, '') || ' ' || coalesce(content, ''))
     ) STORED,

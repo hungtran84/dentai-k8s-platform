@@ -17,7 +17,7 @@ data:
         source_url TEXT,
         content TEXT NOT NULL,
         metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
-        embedding vector(1024) NOT NULL,
+        embedding vector(384) NOT NULL,
         tsv tsvector GENERATED ALWAYS AS (
             to_tsvector('simple', coalesce(title, '') || ' ' || coalesce(content, ''))
         ) STORED,

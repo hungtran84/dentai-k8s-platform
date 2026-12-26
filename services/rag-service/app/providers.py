@@ -57,21 +57,49 @@ class TEIEmbedding:
 
     name = "tei"
 
-    def __init__(self, base_url: str, dim: int, timeout: float = 30.0, batch_size: int = 16):
+    def __init__(
+        self,
+        base_url: str,
+        dim: int,
+        timeout: float = 30.0,
+        batch_size: int = 16,
+        model: str = "",
+        query_prefix: str = "",
+        document_prefix: str = "",
+    ):
         self._client = httpx.AsyncClient(base_url=base_url.rstrip("/"), timeout=timeout)
         self._dim = dim
         self._batch = max(1, batch_size)
+        self._model = model
+        self._prefixes = {"query": query_prefix, "document": document_prefix}
+        # None = unknown; True = native TEI POST /embed; False = OpenAI-compatible POST /embeddings
+        # (used by TEI-compatible servers such as Infinity, whose CPU image is multi-arch).
+        self._native_tei: bool | None = None
+
+    async def _embed_batch(self, batch: list[str]) -> list[list[float]]:
+        if self._native_tei is not False:
+            resp = await self._client.post("/embed", json={"inputs": batch, "truncate": True})
+            if resp.status_code != 404:
+                resp.raise_for_status()
+                self._native_tei = True
+                return resp.json()
+            self._native_tei = False
+        body: dict[str, Any] = {"input": batch}
+        if self._model:
+            body["model"] = self._model
+        resp = await self._client.post("/embeddings", json=body)
+        resp.raise_for_status()
+        data = sorted(resp.json()["data"], key=lambda item: int(item.get("index", 0)))
+        return [item["embedding"] for item in data]
 
     async def embed(self, texts: Sequence[str], input_type: InputType = "document") -> list[list[float]]:
+        prefix = self._prefixes.get(input_type, "")
+        prepared = [f"{prefix}{t}" for t in texts] if prefix else list(texts)
         out: list[list[float]] = []
         try:
-            for i in range(0, len(texts), self._batch):
-                resp = await self._client.post(
-                    "/embed", json={"inputs": list(texts[i : i + self._batch]), "truncate": True}
-                )
-                resp.raise_for_status()
-                out.extend(resp.json())
-        except (httpx.HTTPError, ValueError) as exc:
+            for i in range(0, len(prepared), self._batch):
+                out.extend(await self._embed_batch(prepared[i : i + self._batch]))
+        except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
             raise ProviderError(f"TEI embedding failed: {exc.__class__.__name__}") from exc
         return _check_dim(out, self._dim)
 
@@ -249,6 +277,9 @@ def build_embedding_provider(settings: Settings) -> EmbeddingProvider:
         settings.embedding_dim,
         settings.embedding_timeout_seconds,
         settings.embedding_batch_size,
+        model=settings.embedding_model,
+        query_prefix=settings.embedding_query_prefix,
+        document_prefix=settings.embedding_document_prefix,
     )
 
 

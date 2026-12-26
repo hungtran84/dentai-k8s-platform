@@ -13,6 +13,7 @@ resources:
   - ack-storage/valkey-serverless.yaml
   - ack-storage/iam-pod-identity.yaml
   - workloads/pgvector-init-job.yaml
+  - workloads/tei-embedding.yaml
   - workloads/rag-service-config.yaml
   - workloads/rag-service-deployment.yaml
   - workloads/rag-ingestion-cronjob.yaml

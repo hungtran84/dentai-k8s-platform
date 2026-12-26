@@ -21,7 +21,7 @@ metadata:
     app.kubernetes.io/component: rag-identity
 spec:
   name: dentai-rag-service-role
-  description: Least-privilege role for the DentAI RAG service (Aurora pgvector, Valkey, Secrets Manager, Bedrock)
+  description: Least-privilege role for the DentAI RAG service (Aurora pgvector, Valkey, Secrets Manager)
   assumeRolePolicyDocument: |
     {
       "Version": "2012-10-17",
@@ -90,16 +90,6 @@ spec:
               "arn:aws:elasticache:<AWS_REGION>:<AWS_ACCOUNT_ID>:serverlesscache:dentai-rag-valkey",
               "arn:aws:elasticache:<AWS_REGION>:<AWS_ACCOUNT_ID>:user:dentai-rag-*"
             ]
-          },
-          {
-            "Sid": "BedrockInvokeAndRerank",
-            "Effect": "Allow",
-            "Action": [
-              "bedrock:InvokeModel",
-              "bedrock:InvokeModelWithResponseStream",
-              "bedrock:Rerank"
-            ],
-            "Resource": "*"
           }
         ]
       }

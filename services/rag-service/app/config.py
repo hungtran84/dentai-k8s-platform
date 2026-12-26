@@ -35,6 +35,9 @@ class Settings(BaseSettings):
     embedding_dim: int = 1024
     embedding_base_url: str = "http://embeddings-bge-m3.dentai-ai.svc.cluster.local:8080"
     embedding_batch_size: int = 16
+    # Optional instruction prefixes (E5 models expect "query: " and "passage: ").
+    embedding_query_prefix: str = ""
+    embedding_document_prefix: str = ""
     embedding_timeout_seconds: float = 30.0
 
     # --- Reranking ---------------------------------------------------------
