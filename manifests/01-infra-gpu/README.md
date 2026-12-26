@@ -17,3 +17,16 @@ make deploy-apps-spot
 ```
 
 Update `role` and `karpenter.sh/discovery` tags in `karpenter-ec2nodeclass-gpu.yaml` to match your EKS cluster name before applying.
+
+## Dev GPU pool vs production Spot + On-Demand mix
+
+The dev cluster runs vLLM on a single Spot GPU pool (`gpu-spot`, `g4dn.xlarge`, NVIDIA T4 16 GB). `karpenter-nodepool-gpu-spot.yaml` in this directory is the generic Spot template used by `make deploy-infra-gpu`.
+
+For production, mix Spot and On-Demand without changing the dev apply flow. The examples live in `examples/`, which `kubectl apply -f manifests/01-infra-gpu/` does not recurse into, so they are only applied when referenced explicitly:
+
+| Pattern | Files | Behaviour |
+|---|---|---|
+| **Mixed pool** | `examples/karpenter-nodepool-gpu-prod-mixed.yaml` | `karpenter.sh/capacity-type: ["spot", "on-demand"]`. Karpenter prefers Spot and falls back to On-Demand when Spot is unavailable. Protects scale-up, not a running Spot node from reclamation. |
+| **Baseline On-Demand + burst Spot** | `examples/karpenter-nodepool-gpu-prod-baseline-od.yaml`, `examples/karpenter-nodepool-gpu-prod-burst-spot.yaml` | Keep the baseline replica on On-Demand (`gpu-prod-od`, higher `weight`), place burst replicas on Spot (`gpu-prod-spot`). Recommended for production HA. |
+
+In both patterns the LiteLLM gateway keeps **vLLM as primary** and uses **Amazon Bedrock Nova Lite only as fallback** while vLLM is scaled to 0, not Ready, or no GPU node is available (see `manifests/02-inference-vllm/README.md`).

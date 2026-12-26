@@ -1,0 +1,44 @@
+# PRODUCTION EXAMPLE ONLY - not part of the dev apply flow.
+#
+# Option 2, baseline: On-Demand GPU pool for the always-warm baseline replica.
+# Pair it with karpenter-nodepool-gpu-prod-burst-spot.yaml for burst replicas.
+# Give this pool a higher weight so the baseline replica lands on On-Demand.
+# Workloads must tolerate `workloads/nodepool=gpu-prod-od:NoSchedule` and select
+# the pool explicitly (nodeSelector or nodeAffinity across both prod pools).
+apiVersion: karpenter.sh/v1
+kind: NodePool
+metadata:
+  name: gpu-prod-od
+spec:
+  weight: 100
+  template:
+    metadata:
+      labels:
+        workloads/nodepool: gpu-prod-od
+    spec:
+      nodeClassRef:
+        group: karpenter.k8s.aws
+        kind: EC2NodeClass
+        name: gpu
+      taints:
+        - key: workloads/nodepool
+          value: gpu-prod-od
+          effect: NoSchedule
+      requirements:
+        - key: kubernetes.io/arch
+          operator: In
+          values: ["amd64"]
+        - key: karpenter.sh/capacity-type
+          operator: In
+          values: ["on-demand"]
+        - key: node.kubernetes.io/instance-type
+          operator: In
+          values:
+            - g4dn.xlarge
+  limits:
+    cpu: "4"
+    memory: 16Gi
+    nvidia.com/gpu: "1"
+  disruption:
+    consolidationPolicy: WhenEmpty
+    consolidateAfter: 5m

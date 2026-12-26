@@ -27,7 +27,7 @@ The **RAG service** (`services/rag-service/`) is the Layer 3 **knowledge and ret
        |                                     |-- Reciprocal Rank Fusion -> top 20 candidates
        |                                     |-- reranker -> top_k chunks + citation_url
        v                                     v
-  Layer 2 LLM (vLLM) or AWS Bedrock  <--- ranked chunks + citations
+  LiteLLM gateway -> vLLM (primary) or Bedrock Nova Lite (fallback)  <--- POST /v1/chat generates the answer
 ```
 
 ### Why RAG is decoupled from the Layer 2 LLM
@@ -39,7 +39,7 @@ The **RAG service** (`services/rag-service/`) is the Layer 3 **knowledge and ret
 | Output | Ranked chunks with `doc_id`, `score`, `metadata`, `citation_url` | Natural-language answer with citations |
 | Scaling driver | Query rate | Token throughput / KV cache |
 
-Because `POST /v1/retrieve` returns plain text chunks plus citations, the orchestrator can send them to **vLLM (MedGemma 2 / Qwen3)** or **AWS Bedrock** without changing the database, ingestion pipeline, or retrieval logic. Switching the answering LLM is a configuration change in the orchestrator.
+Because `POST /v1/retrieve` returns plain text chunks plus citations, the caller can send them to **vLLM (MedGemma 2 / Qwen3)** or **AWS Bedrock** without changing the database, ingestion pipeline, or retrieval logic. `POST /v1/chat` does retrieval and generation in one call: it builds a grounded prompt and sends it to the **LiteLLM gateway** (`LITELLM_MODEL: dentai-qwen3-8b`). LiteLLM always tries **vLLM `Qwen3-8B-AWQ`** first and falls back to **Bedrock Nova Lite** only while vLLM is unavailable. The browser **`chat-ui`** (`nginx:alpine`) proxies `/v1/chat` to this service.
 
 !!! note "Embedding model lock-in"
     The vector index is tied to the **embedding** model, not the answering LLM. `kb_chunks.embedding` is `vector(384)` for the default self-hosted `intfloat/multilingual-e5-small` model (use `vector(1024)` for BGE-M3 or Titan Text Embeddings V2). Changing the embedding model or dimension requires a schema change and a full re-index, which is why raw source snapshots should be kept for replay.

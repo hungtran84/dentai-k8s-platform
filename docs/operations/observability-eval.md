@@ -18,7 +18,26 @@ Operating self-hosted LLMs in production requires **two observability planes**: 
 
 ---
 
-## 2. LLM Tracing & Clinical Golden-Set Evaluation (Langfuse)
+## 2. LiteLLM Metrics Driving Scale-to-Zero
+
+LiteLLM exposes Prometheus metrics (`litellm_settings.callbacks: ["prometheus"]`). The `ServiceMonitor` in `manifests/02-inference-vllm/vllm-qwen3-scaledobject.yaml` scrapes `litellm:4000/metrics` every 15s using the master key as a Bearer token. KEDA queries:
+
+```promql
+sum(increase(litellm_proxy_total_requests_metric_total{namespace="dentai-ai",route="/v1/chat/completions"}[5m])) or vector(0)
+```
+
+Useful signals to watch:
+
+| Signal | Why it matters |
+|---|---|
+| Chat requests in the last 5 minutes vs `activationThreshold: 4` / `threshold: 5` | Explains when vLLM wakes `0 → 1` |
+| LiteLLM fallback count (`attempted-fallbacks` response header, fallback metrics) | Shows how much traffic Bedrock served while vLLM was unavailable |
+| `vllm-qwen3` replicas and GPU node count | Confirms scale-to-zero after the 900s cooldown |
+| LiteLLM memory vs `requests: 1Gi` / `limits: 2Gi` | LiteLLM uses ~0.8–1 GiB; the request was raised from 512Mi to avoid eviction under node memory pressure |
+
+---
+
+## 3. LLM Tracing & Clinical Golden-Set Evaluation (Langfuse)
 
 Every request handled by the AI Orchestrator emits structured traces (containing **only PHI-redacted text**):
 

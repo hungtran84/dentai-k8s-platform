@@ -1,0 +1,48 @@
+# PRODUCTION EXAMPLE ONLY - not applied by `make deploy-infra-gpu` or by
+# `kubectl apply -f manifests/01-infra-gpu/` (subdirectories are not recursed).
+#
+# Option 1: one mixed NodePool. Karpenter prefers Spot (cheaper) and falls back
+# to On-Demand when Spot capacity is unavailable. This protects scale-up, but a
+# running Spot node can still be reclaimed with a 2-minute warning.
+#
+# Option 2 (baseline + burst): see karpenter-nodepool-gpu-prod-baseline-od.yaml
+# and karpenter-nodepool-gpu-prod-burst-spot.yaml.
+#
+# Apply explicitly when promoting to production:
+#   kubectl apply -f manifests/01-infra-gpu/examples/karpenter-nodepool-gpu-prod-mixed.yaml
+apiVersion: karpenter.sh/v1
+kind: NodePool
+metadata:
+  name: gpu-prod-mixed
+spec:
+  template:
+    metadata:
+      labels:
+        workloads/nodepool: gpu-prod-mixed
+    spec:
+      nodeClassRef:
+        group: karpenter.k8s.aws
+        kind: EC2NodeClass
+        name: gpu
+      taints:
+        - key: workloads/nodepool
+          value: gpu-prod-mixed
+          effect: NoSchedule
+      requirements:
+        - key: kubernetes.io/arch
+          operator: In
+          values: ["amd64"]
+        - key: karpenter.sh/capacity-type
+          operator: In
+          values: ["spot", "on-demand"]
+        - key: node.kubernetes.io/instance-type
+          operator: In
+          values:
+            - g4dn.xlarge
+  limits:
+    cpu: "8"
+    memory: 32Gi
+    nvidia.com/gpu: "2"
+  disruption:
+    consolidationPolicy: WhenEmpty
+    consolidateAfter: 5m

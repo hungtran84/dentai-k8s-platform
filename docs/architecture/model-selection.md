@@ -37,7 +37,8 @@ Selecting the right model for a dental and healthcare GenAI MVP balances **clini
 
 ## Managed Fallback & LLM-as-a-Judge (AWS Bedrock)
 
-While the primary inference path is **100% self-hosted on vLLM**, LiteLLM is configured with an optional **AWS Bedrock (Claude)** route for two specific purposes:
+The primary inference path is **self-hosted vLLM (`Qwen/Qwen3-8B-AWQ` on a T4 16 GB GPU)**. LiteLLM routes every request to vLLM first and uses **Amazon Bedrock Nova Lite (`apac.amazon.nova-lite-v1:0`)** only as a fallback:
 
-1. **Offline LLM-as-a-Judge evaluation:** Grading golden-set clinical answers for faithfulness, hallucination, and disclaimer adherence inside CI/CD and Langfuse.
-2. **Optional HA fallback during Spot interruption:** Only enabled for non-PHI / redacted queries if a Spot GPU node is mid-replacement (2–3 min cold-start window) and the user opts into managed fallback.
+1. **Fallback while vLLM is unavailable:** when vLLM is scaled to `0`, not Ready, or no GPU Spot node is available, LiteLLM answers from Bedrock Nova Lite in about **0.35–1.93s**. `additional_drop_params: ["chat_template_kwargs"]` removes the Qwen-only field that Bedrock rejects.
+2. **Automatic return to primary:** `cooldown_time: 30` makes LiteLLM retry vLLM after 30s, so once vLLM is Ready traffic returns to it (measured **3.2s**, no fallback).
+3. **Offline LLM-as-a-Judge evaluation:** Bedrock can also grade golden-set clinical answers for faithfulness, hallucination, and disclaimer adherence inside CI/CD and Langfuse.

@@ -1,0 +1,42 @@
+# PRODUCTION EXAMPLE ONLY - not part of the dev apply flow.
+#
+# Option 2, burst: Spot GPU pool for replicas beyond the On-Demand baseline.
+# Spot is ~50-65% cheaper; if AWS reclaims a Spot node, LiteLLM keeps serving
+# through the Bedrock Nova Lite fallback until vLLM is Ready again.
+apiVersion: karpenter.sh/v1
+kind: NodePool
+metadata:
+  name: gpu-prod-spot
+spec:
+  weight: 50
+  template:
+    metadata:
+      labels:
+        workloads/nodepool: gpu-prod-spot
+    spec:
+      nodeClassRef:
+        group: karpenter.k8s.aws
+        kind: EC2NodeClass
+        name: gpu
+      taints:
+        - key: workloads/nodepool
+          value: gpu-prod-spot
+          effect: NoSchedule
+      requirements:
+        - key: kubernetes.io/arch
+          operator: In
+          values: ["amd64"]
+        - key: karpenter.sh/capacity-type
+          operator: In
+          values: ["spot"]
+        - key: node.kubernetes.io/instance-type
+          operator: In
+          values:
+            - g4dn.xlarge
+  limits:
+    cpu: "12"
+    memory: 48Gi
+    nvidia.com/gpu: "3"
+  disruption:
+    consolidationPolicy: WhenEmpty
+    consolidateAfter: 5m

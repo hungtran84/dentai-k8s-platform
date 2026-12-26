@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Mirror a Hugging Face model repository to S3 once so Spot GPU pods start in ~2-3 minutes.
+# Mirror a Hugging Face model repository to S3 once so Spot GPU pods avoid downloading from Hugging Face at startup.
 # Usage:
 #   export HF_TOKEN="hf_..."
 #   export S3_BUCKET="s3://dentai-model-weights"
