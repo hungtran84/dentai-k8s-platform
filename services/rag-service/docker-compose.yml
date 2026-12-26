@@ -4,7 +4,7 @@
 #   curl -X POST localhost:8088/v1/retrieve -H 'content-type: application/json' \
 #     -d '{"query": "scanner lost Wi-Fi during scanning, is data lost?"}'
 #
-# Embeddings default to Ollama on the host (ollama pull bge-m3).
+# Embeddings default to Ollama on the host (ollama pull all-minilm, 384 dimensions to match sql/001_init_pgvector.sql).
 # To use AWS Bedrock instead, set EMBEDDING_PROVIDER=bedrock and pass AWS credentials.
 services:
   pgvector:
@@ -43,8 +43,8 @@ services:
       VALKEY_URL: redis://valkey:6379/0
       EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-ollama}
       EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL:-http://host.docker.internal:11434}
-      OLLAMA_MODEL: ${OLLAMA_MODEL:-bge-m3}
-      EMBEDDING_DIM: "1024"
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-all-minilm}
+      EMBEDDING_DIM: "384"
       RERANK_PROVIDER: ${RERANK_PROVIDER:-none}
       AWS_REGION: ${AWS_REGION:-us-west-2}
       INGEST_SOURCES: local
