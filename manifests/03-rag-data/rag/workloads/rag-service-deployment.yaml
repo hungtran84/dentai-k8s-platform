@@ -58,7 +58,7 @@ spec:
       containers:
         - name: rag-service
           # Build multi-arch (linux/arm64) from services/rag-service/Dockerfile
-          image: ghcr.io/hungtran84/dentai-rag-service:0.1.0
+          image: ghcr.io/hungtran84/dentai-rag-service:0.1.2
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -77,6 +77,14 @@ spec:
                 secretKeyRef:
                   name: dentai-rag-cache-credentials
                   key: valkey_url
+                  optional: true
+            # Optional LiteLLM gateway key for POST /v1/chat. Create the Secret
+            # out-of-band; when absent, requests are sent without Authorization.
+            - name: LITELLM_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: litellm-master-key
+                  key: LITELLM_MASTER_KEY
                   optional: true
           resources:
             requests:

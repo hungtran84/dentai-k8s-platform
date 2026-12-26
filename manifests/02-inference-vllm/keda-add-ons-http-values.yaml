@@ -1,0 +1,61 @@
+# Helm values for the KEDA HTTP add-on (chart keda-add-ons-http 0.12.2).
+# Install into the same namespace as KEDA:
+#   helm upgrade --install keda-add-ons-http kedacore/keda-add-ons-http \
+#     --version 0.12.2 --namespace keda -f keda-add-ons-http-values.yaml
+# 0.12.x no longer ships the kube-rbac-proxy sidecar used by 0.11.x.
+crds:
+  install: true
+interceptor:
+  replicas:
+    min: 1
+    # Time the interceptor holds a request while the backend scales from zero.
+    waitTimeout: 900s
+  responseHeaderTimeout: 600s
+  resources:
+    requests:
+      cpu: 25m
+      memory: 32Mi
+    limits:
+      cpu: 500m
+      memory: 128Mi
+  nodeSelector:
+    kubernetes.io/os: linux
+    workloads/nodepool: devops-od
+  tolerations:
+    - key: workloads/nodepool
+      operator: Equal
+      value: devops-od
+      effect: NoSchedule
+operator:
+  resources:
+    requests:
+      cpu: 25m
+      memory: 32Mi
+    limits:
+      cpu: 500m
+      memory: 128Mi
+  nodeSelector:
+    kubernetes.io/os: linux
+    workloads/nodepool: devops-od
+  tolerations:
+    - key: workloads/nodepool
+      operator: Equal
+      value: devops-od
+      effect: NoSchedule
+scaler:
+  replicas: 1
+  resources:
+    requests:
+      cpu: 25m
+      memory: 32Mi
+    limits:
+      cpu: 500m
+      memory: 128Mi
+  nodeSelector:
+    kubernetes.io/os: linux
+    workloads/nodepool: devops-od
+  tolerations:
+    - key: workloads/nodepool
+      operator: Equal
+      value: devops-od
+      effect: NoSchedule

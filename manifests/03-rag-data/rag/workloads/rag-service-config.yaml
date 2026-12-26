@@ -30,6 +30,11 @@ data:
   # HELP_CENTER_BASE_URL: "https://help.example.com"
   HELP_CENTER_LOCALES: "en-us"
   LOG_LEVEL: "INFO"
+  # LLM gateway used by POST /v1/chat (LiteLLM proxy in front of vLLM).
+  LITELLM_BASE_URL: "http://litellm.dentai-ai.svc.cluster.local:4000"
+  LITELLM_MODEL: "dentai-qwen3-8b"
+  # Covers a vLLM scale-from-zero cold start.
+  LITELLM_TIMEOUT_SECONDS: "900"
 ---
 # ServiceAccount for the RAG pods. AWS access (Aurora secret, Valkey, Bedrock)
 # is granted through EKS Pod Identity, see ack-storage/iam-pod-identity.yaml.

@@ -53,6 +53,7 @@ Because `POST /v1/retrieve` returns plain text chunks plus citations, the orches
 | `GET /healthz` | Liveness |
 | `GET /readyz` | Readiness (PostgreSQL reachable; Valkey reported but optional) |
 | `POST /v1/retrieve` | Hybrid retrieval for a query |
+| `POST /v1/chat` | Retrieve context, then generate a cited answer in the question language via the LiteLLM gateway |
 | `POST /v1/ingest` | Trigger incremental (or `full`) ingestion from configured sources |
 | `GET /v1/stats` | Document and chunk counts |
 

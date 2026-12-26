@@ -353,3 +353,41 @@ def test_ingest_endpoint(client):
 
 def test_stats(client):
     assert client.get("/v1/stats").json() == {"documents": 2, "chunks": 2}
+
+
+# --- Chat -------------------------------------------------------------------
+def test_chat_grounds_answer_and_caps_history(client, monkeypatch):
+    captured: dict[str, Any] = {}
+
+    async def fake_call(settings, payload):
+        captured.update(payload)
+        return {
+            "choices": [{"message": {"content": "<think>hidden</think>Check the 5 GHz band [1]."}}],
+            "usage": {"prompt_tokens": 100, "completion_tokens": 12, "total_tokens": 112},
+        }
+
+    monkeypatch.setattr(main_module, "call_litellm", fake_call)
+    history = [{"role": "user" if i % 2 == 0 else "assistant", "content": f"m{i}"} for i in range(16)]
+    resp = client.post(
+        "/v1/chat",
+        json={"query": "scanner wifi drops", "top_k": 2, "history": history},
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["answer"] == "Check the 5 GHz band [1]."
+    assert [s["index"] for s in body["sources"]] == [1, 2]
+    assert body["model"] == "dentai-qwen3-8b"
+    assert body["usage"]["total_tokens"] == 112
+    assert {"retrieve_ms", "llm_ms", "total_ms"} <= body.keys()
+
+    msgs = captured["messages"]
+    assert msgs[0]["role"] == "system" and "[1]" in msgs[0]["content"]
+    assert [m["content"] for m in msgs[1:-1]] == [f"m{i}" for i in range(4, 16)]
+    assert msgs[-1] == {"role": "user", "content": "scanner wifi drops"}
+    assert captured["chat_template_kwargs"] == {"enable_thinking": False}
+    assert captured["temperature"] == 0.2 and captured["max_tokens"] == 1024
+
+
+def test_chat_validates_input(client):
+    assert client.post("/v1/chat", json={"query": ""}).status_code == 422
+    assert client.post("/v1/chat", json={"query": "x", "history": [{"role": "bot", "content": "y"}]}).status_code == 422

@@ -1,0 +1,442 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: chat-ui-nginx
+  namespace: dentai-ai
+  labels:
+    app.kubernetes.io/name: chat-ui
+    app.kubernetes.io/component: chat-ui
+    app.kubernetes.io/part-of: dentai-k8s-platform
+data:
+  nginx.conf: |
+    worker_processes auto;
+    pid /tmp/nginx.pid;
+    error_log /dev/stderr warn;
+
+    events {
+      worker_connections 1024;
+    }
+
+    http {
+      include /etc/nginx/mime.types;
+      default_type application/octet-stream;
+      access_log /dev/stdout;
+      sendfile on;
+      keepalive_timeout 65;
+
+      # Writable paths so the container can run with a read-only root filesystem.
+      client_body_temp_path /tmp/client_body;
+      proxy_temp_path /tmp/proxy;
+      fastcgi_temp_path /tmp/fastcgi;
+      uwsgi_temp_path /tmp/uwsgi;
+      scgi_temp_path /tmp/scgi;
+
+      server {
+        listen 8080;
+        server_name _;
+        root /usr/share/nginx/html;
+        index index.html;
+
+        location = /healthz {
+          access_log off;
+          return 200 "ok\n";
+        }
+
+        location / {
+          try_files $uri $uri/ /index.html;
+        }
+
+        # Same-origin API proxy to the RAG service (POST /v1/chat, /v1/retrieve, /healthz).
+        location /api/ {
+          proxy_pass http://rag-service.dentai-ai.svc.cluster.local:8080/;
+          proxy_http_version 1.1;
+          proxy_set_header Host $host;
+          proxy_set_header X-Real-IP $remote_addr;
+          proxy_set_header Connection "";
+          # The first request after vLLM scaled to 0 waits for the GPU cold start.
+          proxy_read_timeout 900s;
+          proxy_send_timeout 900s;
+          proxy_connect_timeout 30s;
+          proxy_buffering off;
+        }
+      }
+    }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: chat-ui-html
+  namespace: dentai-ai
+  labels:
+    app.kubernetes.io/name: chat-ui
+    app.kubernetes.io/component: chat-ui
+    app.kubernetes.io/part-of: dentai-k8s-platform
+data:
+  index.html: |
+    <!doctype html>
+    <html lang="en">
+    <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>DentAI RAG Assistant</title>
+    <style>
+      :root {
+        --bg: #f6f7f9; --panel: #ffffff; --text: #1d2330; --muted: #667085;
+        --border: #e3e6eb; --accent: #2563eb; --accent-text: #ffffff;
+        --user: #2563eb; --chip: #eef2ff; --chip-text: #3730a3; --code: #f1f3f6;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0f1218; --panel: #171b23; --text: #e6e8ee; --muted: #98a2b3;
+          --border: #2a3040; --accent: #3b82f6; --accent-text: #ffffff;
+          --user: #1d4ed8; --chip: #1e2540; --chip-text: #c7d2fe; --code: #222836;
+        }
+      }
+      * { box-sizing: border-box; }
+      body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans KR", "Apple SD Gothic Neo", sans-serif;
+             background: var(--bg); color: var(--text); height: 100vh; display: flex; flex-direction: column; }
+      header { display: flex; align-items: center; gap: 12px; padding: 14px 20px; background: var(--panel); border-bottom: 1px solid var(--border); }
+      header h1 { font-size: 18px; margin: 0; font-weight: 650; }
+      header .sub { color: var(--muted); font-size: 13px; }
+      header .spacer { flex: 1; }
+      main { flex: 1; overflow-y: auto; padding: 20px; }
+      .thread { max-width: 860px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+      .msg { display: flex; }
+      .msg.user { justify-content: flex-end; }
+      .bubble { max-width: 85%; padding: 12px 16px; border-radius: 14px; line-height: 1.55; border: 1px solid var(--border); background: var(--panel); overflow-wrap: anywhere; }
+      .msg.user .bubble { background: var(--user); color: #fff; border-color: transparent; white-space: pre-wrap; }
+      .bubble p { margin: 0 0 8px; } .bubble p:last-child { margin-bottom: 0; }
+      .bubble ul, .bubble ol { margin: 4px 0 8px 20px; padding: 0; }
+      .bubble code { background: var(--code); padding: 1px 5px; border-radius: 5px; font-size: 0.92em; }
+      .bubble pre { background: var(--code); padding: 10px; border-radius: 8px; overflow-x: auto; }
+      .cite { display: inline-block; background: var(--chip); color: var(--chip-text); border-radius: 6px; padding: 0 5px; font-size: 0.85em; font-weight: 600; margin: 0 1px; }
+      .meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+      .badge { font-size: 12px; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 2px 9px; }
+      details.sources { margin-top: 10px; border-top: 1px dashed var(--border); padding-top: 8px; }
+      details.sources summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+      .src { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 13px; }
+      .src .t { font-weight: 600; }
+      .src .s { color: var(--muted); font-size: 12px; }
+      .src .snip { margin-top: 4px; color: var(--text); white-space: pre-wrap; }
+      .src a { color: var(--accent); }
+      .waiting { color: var(--muted); font-size: 14px; }
+      .waiting .note { display: block; margin-top: 6px; font-size: 13px; }
+      .err { color: #dc2626; }
+      footer { background: var(--panel); border-top: 1px solid var(--border); padding: 12px 20px 16px; }
+      .composer { max-width: 860px; margin: 0 auto; }
+      .samples { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+      .samples button { background: var(--chip); color: var(--chip-text); border: none; border-radius: 999px; padding: 5px 11px; font-size: 12.5px; cursor: pointer; }
+      .row { display: flex; gap: 8px; align-items: flex-end; }
+      textarea { flex: 1; resize: none; min-height: 46px; max-height: 160px; padding: 11px 12px; border-radius: 10px; border: 1px solid var(--border);
+                 background: var(--bg); color: var(--text); font: inherit; }
+      button.primary { background: var(--accent); color: var(--accent-text); border: none; border-radius: 10px; padding: 11px 18px; font: inherit; cursor: pointer; }
+      button.ghost { background: transparent; color: var(--muted); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; font: inherit; font-size: 13px; cursor: pointer; }
+      button:disabled { opacity: 0.55; cursor: default; }
+      select { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; font: inherit; font-size: 13px; }
+      label.topk { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+      .empty { text-align: center; color: var(--muted); margin-top: 60px; }
+    </style>
+    </head>
+    <body>
+    <header>
+      <h1>DentAI RAG Assistant</h1>
+      <span class="sub">Hybrid RAG &rarr; LiteLLM &rarr; vLLM (Qwen3-8B)</span>
+      <span class="spacer"></span>
+      <label class="topk">top_k
+        <select id="topk"><option>3</option><option selected>5</option><option>8</option></select>
+      </label>
+      <button class="ghost" id="clear">Clear chat</button>
+    </header>
+    <main id="main">
+      <div class="thread" id="thread">
+        <div class="empty" id="empty">Ask a question about dental software, CAD design or intraoral scanners.<br>Try one of the samples below.</div>
+      </div>
+    </main>
+    <footer>
+      <div class="composer">
+        <div class="samples" id="samples"></div>
+        <div class="row">
+          <textarea id="input" placeholder="Type your question… (Enter to send, Shift+Enter for a new line)" rows="1"></textarea>
+          <button class="primary" id="send">Send</button>
+        </div>
+      </div>
+    </footer>
+    <script>
+    (function () {
+      var thread = document.getElementById('thread');
+      var mainEl = document.getElementById('main');
+      var input = document.getElementById('input');
+      var sendBtn = document.getElementById('send');
+      var topkSel = document.getElementById('topk');
+      var history = [];
+      var busy = false;
+
+      var samples = [
+        "Why does my intraoral scanner keep disconnecting from Wi-Fi during scanning?",
+        "What should I check before sending a lab order?",
+        "구강 스캐너가 스캔 중에 Wi-Fi 연결이 계속 끊깁니다. 무엇을 확인해야 하나요?",
+        "크라운 CAD 디자인 시 기본 설정은 어떻게 하나요?"
+      ];
+      var samplesEl = document.getElementById('samples');
+      samples.forEach(function (q) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = q;
+        b.addEventListener('click', function () { if (!busy) { input.value = q; send(); } });
+        samplesEl.appendChild(b);
+      });
+
+      function esc(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+          return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+      }
+
+      function inline(s) {
+        s = esc(s);
+        s = s.replace(/\x60([^\x60]+)\x60/g, '<code>$1</code>');
+        s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+        s = s.replace(/\[(\d{1,2})\]/g, '<span class="cite">[$1]</span>');
+        return s;
+      }
+
+      // Minimal markdown: fenced code, paragraphs, bullet / numbered lists, bold, inline code, citations.
+      function renderMarkdown(md) {
+        var lines = String(md || '').replace(/\r\n/g, '\n').split('\n');
+        var out = [], para = [], list = null, inCode = false, code = [];
+        function flushPara() { if (para.length) { out.push('<p>' + para.map(inline).join('<br>') + '</p>'); para = []; } }
+        function flushList() { if (list) { out.push('<' + list.tag + '>' + list.items.map(function (i) { return '<li>' + inline(i) + '</li>'; }).join('') + '</' + list.tag + '>'); list = null; } }
+        lines.forEach(function (line) {
+          if (/^\s*\x60\x60\x60/.test(line)) {
+            if (inCode) { out.push('<pre><code>' + esc(code.join('\n')) + '</code></pre>'); code = []; inCode = false; }
+            else { flushPara(); flushList(); inCode = true; }
+            return;
+          }
+          if (inCode) { code.push(line); return; }
+          var m = line.match(/^\s*(?:[-*•])\s+(.*)$/);
+          var n = line.match(/^\s*\d+[.)]\s+(.*)$/);
+          if (m || n) {
+            flushPara();
+            var tag = m ? 'ul' : 'ol';
+            if (!list || list.tag !== tag) { flushList(); list = { tag: tag, items: [] }; }
+            list.items.push((m || n)[1]);
+            return;
+          }
+          if (/^\s*$/.test(line)) { flushPara(); flushList(); return; }
+          var h = line.match(/^\s*#{1,6}\s+(.*)$/);
+          flushList();
+          para.push(h ? '**' + h[1] + '**' : line);
+        });
+        if (inCode) out.push('<pre><code>' + esc(code.join('\n')) + '</code></pre>');
+        flushPara(); flushList();
+        return out.join('');
+      }
+
+      function scrollDown() { mainEl.scrollTop = mainEl.scrollHeight; }
+
+      function addUser(text) {
+        var e = document.getElementById('empty'); if (e) e.remove();
+        var d = document.createElement('div'); d.className = 'msg user';
+        var b = document.createElement('div'); b.className = 'bubble'; b.textContent = text;
+        d.appendChild(b); thread.appendChild(d); scrollDown();
+      }
+
+      function addAssistantShell() {
+        var d = document.createElement('div'); d.className = 'msg assistant';
+        var b = document.createElement('div'); b.className = 'bubble';
+        d.appendChild(b); thread.appendChild(d); scrollDown();
+        return b;
+      }
+
+      function renderSources(sources) {
+        if (!sources || !sources.length) return '';
+        var html = '<details class="sources"><summary>Sources (' + sources.length + ')</summary>';
+        sources.forEach(function (s) {
+          var snip = String(s.content || '').replace(/\s+/g, ' ').trim();
+          if (snip.length > 320) snip = snip.slice(0, 320) + '…';
+          var title = s.title || s.doc_id || '';
+          if (s.heading_path && s.heading_path !== title) title += ' › ' + s.heading_path;
+          html += '<div class="src"><div class="t">[' + esc(s.index) + '] ' +
+            (s.citation_url ? '<a href="' + esc(s.citation_url) + '" target="_blank" rel="noopener">' + esc(title) + '</a>' : esc(title)) +
+            '</div><div class="s">score ' + (typeof s.score === 'number' ? s.score.toFixed(3) : esc(s.score)) + '</div>' +
+            '<div class="snip">' + esc(snip) + '</div></div>';
+        });
+        return html + '</details>';
+      }
+
+      function renderMeta(r) {
+        var u = r.usage || {};
+        var parts = [];
+        if (typeof r.retrieve_ms === 'number') parts.push('retrieve ' + Math.round(r.retrieve_ms) + ' ms');
+        if (typeof r.llm_ms === 'number') parts.push('LLM ' + (r.llm_ms / 1000).toFixed(2) + ' s');
+        if (typeof r.total_ms === 'number') parts.push('total ' + (r.total_ms / 1000).toFixed(2) + ' s');
+        if (u.prompt_tokens != null) parts.push('prompt ' + u.prompt_tokens + ' tok');
+        if (u.completion_tokens != null) parts.push('output ' + u.completion_tokens + ' tok');
+        if (r.model) parts.push(r.model);
+        return '<div class="meta">' + parts.map(function (p) { return '<span class="badge">' + esc(p) + '</span>'; }).join('') + '</div>';
+      }
+
+      async function send() {
+        var q = input.value.trim();
+        if (!q || busy) return;
+        busy = true; sendBtn.disabled = true;
+        input.value = '';
+        addUser(q);
+        var bubble = addAssistantShell();
+        bubble.innerHTML = '<span class="waiting"><span class="elapsed">Thinking… 0.0 s</span></span>';
+        var t0 = performance.now();
+        var timer = setInterval(function () {
+          var s = (performance.now() - t0) / 1000;
+          var el = bubble.querySelector('.elapsed');
+          if (el) el.textContent = 'Thinking… ' + s.toFixed(1) + ' s';
+          if (s > 8 && !bubble.querySelector('.note')) {
+            var n = document.createElement('span'); n.className = 'note';
+            n.textContent = 'Waking up GPU / vLLM from 0 if idle — cold start can take a few minutes...';
+            bubble.querySelector('.waiting').appendChild(n);
+          }
+        }, 100);
+
+        var payload = { query: q, top_k: parseInt(topkSel.value, 10) || 5, history: history.slice(-12), enable_thinking: false };
+        try {
+          var resp = await fetch('api/v1/chat', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+          });
+          var text = await resp.text();
+          var data; try { data = JSON.parse(text); } catch (e) { data = null; }
+          clearInterval(timer);
+          if (!resp.ok || !data) {
+            var detail = data && data.detail ? (typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail)) : text.slice(0, 300);
+            bubble.innerHTML = '<span class="err">Error ' + resp.status + ': ' + esc(detail) + '</span>';
+          } else {
+            bubble.innerHTML = renderMarkdown(data.answer) + renderSources(data.sources) + renderMeta(data);
+            history.push({ role: 'user', content: q });
+            history.push({ role: 'assistant', content: data.answer || '' });
+            if (history.length > 12) history = history.slice(-12);
+          }
+        } catch (err) {
+          clearInterval(timer);
+          bubble.innerHTML = '<span class="err">Request failed: ' + esc(err && err.message ? err.message : err) + '</span>';
+        }
+        busy = false; sendBtn.disabled = false; scrollDown(); input.focus();
+      }
+
+      sendBtn.addEventListener('click', send);
+      input.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); send(); }
+      });
+      document.getElementById('clear').addEventListener('click', function () {
+        history = [];
+        thread.innerHTML = '<div class="empty" id="empty">Ask a question about dental software, CAD design or intraoral scanners.<br>Try one of the samples below.</div>';
+        input.focus();
+      });
+    })();
+    </script>
+    </body>
+    </html>
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: chat-ui
+  namespace: dentai-ai
+  labels:
+    app.kubernetes.io/name: chat-ui
+    app.kubernetes.io/component: chat-ui
+    app.kubernetes.io/part-of: dentai-k8s-platform
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: chat-ui
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: chat-ui
+        app.kubernetes.io/component: chat-ui
+        app.kubernetes.io/part-of: dentai-k8s-platform
+      annotations:
+        # Roll pods when the UI or nginx config changes.
+        checksum/html: "637163fb402b"
+        checksum/nginx: "a7cd4dd456dd"
+    spec:
+      nodeSelector:
+        workloads/nodepool: apps-spot
+      tolerations:
+        - key: workloads/nodepool
+          operator: Equal
+          value: apps-spot
+          effect: NoSchedule
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: chat-ui
+          image: nginx:alpine
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: nginx-conf
+              mountPath: /etc/nginx/nginx.conf
+              subPath: nginx.conf
+            - name: html
+              mountPath: /usr/share/nginx/html
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: nginx-conf
+          configMap:
+            name: chat-ui-nginx
+        - name: html
+          configMap:
+            name: chat-ui-html
+        - name: tmp
+          emptyDir:
+            sizeLimit: 32Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: chat-ui
+  namespace: dentai-ai
+  labels:
+    app.kubernetes.io/name: chat-ui
+    app.kubernetes.io/component: chat-ui
+    app.kubernetes.io/part-of: dentai-k8s-platform
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: chat-ui
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

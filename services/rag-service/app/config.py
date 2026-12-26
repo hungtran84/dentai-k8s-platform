@@ -68,6 +68,16 @@ class Settings(BaseSettings):
     chunk_overlap_tokens: int = 50
     ingest_on_startup: bool = False
 
+    # --- LLM gateway (LiteLLM proxy -> vLLM) --------------------------------
+    litellm_base_url: str = "http://litellm.dentai-ai.svc.cluster.local:4000"
+    # Optional; sent as "Authorization: Bearer <key>" when set.
+    litellm_api_key: str = ""
+    litellm_model: str = "dentai-qwen3-8b"
+    # Long enough to cover a vLLM scale-from-zero cold start (GPU node + model load).
+    litellm_timeout_seconds: float = 900.0
+    # Last 12 messages = ~6 user/assistant turns.
+    chat_history_max_messages: int = 12
+
     log_level: str = "INFO"
 
     @property

@@ -1,0 +1,131 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vllm-qwen3
+  namespace: dentai-ai
+  labels:
+    app.kubernetes.io/name: vllm-qwen3
+    app.kubernetes.io/component: vllm
+    app.kubernetes.io/part-of: dentai-k8s-platform
+spec:
+  # Replica count is owned by the KEDA HTTPScaledObject (vllm-qwen3-httpscaledobject.yaml).
+  replicas: 0
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: vllm-qwen3
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: vllm-qwen3
+        app.kubernetes.io/component: vllm
+      annotations:
+        karpenter.sh/do-not-disrupt: "true"
+    spec:
+      nodeSelector:
+        workloads/nodepool: gpu-spot
+      tolerations:
+        - key: workloads/nodepool
+          operator: Equal
+          value: gpu-spot
+          effect: NoSchedule
+      containers:
+        - name: vllm
+          image: vllm/vllm-openai:v0.19.1
+          # Target GPU: NVIDIA T4 16GB (Turing, sm_75). T4 has no bfloat16 / FP8,
+          # so use --dtype half (FP16) and AWQ INT4 weights. Keep quantization=awq
+          # (do not switch to awq_marlin on sm_75).
+          args:
+            - --model
+            - Qwen/Qwen3-8B-AWQ
+            - --quantization
+            - awq
+            - --dtype
+            - half
+            - --max-model-len
+            - "8192"
+            - --gpu-memory-utilization
+            - "0.88"
+            - --enable-prefix-caching
+            - --enable-auto-tool-choice
+            - --tool-call-parser
+            - hermes
+            - --enforce-eager
+            - --port
+            - "8000"
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: HF_HOME
+              value: /data/huggingface
+            - name: DO_NOT_TRACK
+              value: "1"
+            - name: VLLM_NO_USAGE_STATS
+              value: "1"
+          resources:
+            requests:
+              cpu: "2"
+              memory: 8Gi
+              nvidia.com/gpu: "1"
+            limits:
+              cpu: "4"
+              memory: 14Gi
+              nvidia.com/gpu: "1"
+          securityContext:
+            allowPrivilegeEscalation: false
+          # Model download (~1 min) + load (~2 min); on a fresh GPU node the
+          # ~9.6GB image pull adds ~4.5 min, so allow up to ~15 min.
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 15
+            failureThreshold: 60
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 5
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: dshm
+              mountPath: /dev/shm
+      volumes:
+        - name: data
+          emptyDir:
+            sizeLimit: 30Gi
+        - name: dshm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vllm-qwen3
+  namespace: dentai-ai
+  labels:
+    app.kubernetes.io/name: vllm-qwen3
+    app.kubernetes.io/component: vllm
+    app.kubernetes.io/part-of: dentai-k8s-platform
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: vllm-qwen3
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
