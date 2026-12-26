@@ -46,7 +46,7 @@ metadata:
 spec:
   dbClusterIdentifier: dentai-rag-aurora
   engine: aurora-postgresql
-  engineVersion: "16.4"
+  engineVersion: "16.8"
   databaseName: dentai_rag
   masterUsername: dentai_rag_admin
   # Master password is generated and rotated in AWS Secrets Manager

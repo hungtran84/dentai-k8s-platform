@@ -1,0 +1,128 @@
+# ACK — IAM Role + EKS Pod Identity association for the RAG service.
+#
+# The RAG pods (ServiceAccount rag-service-sa in namespace dentai-ai) receive
+# short-lived AWS credentials through EKS Pod Identity; no static keys and no
+# IRSA annotation on the ServiceAccount.
+#
+# Replace <EKS_CLUSTER_NAME>, <AWS_ACCOUNT_ID> and <AWS_REGION> with the target
+# environment values (keep real values in a gitignored local overlay).
+#
+# Prerequisites:
+#   - ACK IAM + EKS controllers (or the EKS ACK capability) installed
+#   - eks-pod-identity-agent add-on running on the cluster
+apiVersion: iam.services.k8s.aws/v1alpha1
+kind: Role
+metadata:
+  name: dentai-rag-service-role
+  namespace: dentai-ai
+  labels:
+    app.kubernetes.io/name: rag-service
+    app.kubernetes.io/part-of: dentai-k8s-platform
+    app.kubernetes.io/component: rag-identity
+spec:
+  name: dentai-rag-service-role
+  description: Least-privilege role for the DentAI RAG service (Aurora pgvector, Valkey, Secrets Manager, Bedrock)
+  assumeRolePolicyDocument: |
+    {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Sid": "AllowEksPodIdentity",
+          "Effect": "Allow",
+          "Principal": {
+            "Service": "pods.eks.amazonaws.com"
+          },
+          "Action": [
+            "sts:AssumeRole",
+            "sts:TagSession"
+          ]
+        }
+      ]
+    }
+  inlinePolicies:
+    rag-service-access: |
+      {
+        "Version": "2012-10-17",
+        "Statement": [
+          {
+            "Sid": "AuroraDescribe",
+            "Effect": "Allow",
+            "Action": [
+              "rds:DescribeDBClusters"
+            ],
+            "Resource": "*"
+          },
+          {
+            "Sid": "AuroraIamDbConnect",
+            "Effect": "Allow",
+            "Action": [
+              "rds-db:connect"
+            ],
+            "Resource": "arn:aws:rds-db:<AWS_REGION>:<AWS_ACCOUNT_ID>:dbuser:*/dentai_rag_admin"
+          },
+          {
+            "Sid": "ReadRagSecrets",
+            "Effect": "Allow",
+            "Action": [
+              "secretsmanager:GetSecretValue",
+              "secretsmanager:DescribeSecret"
+            ],
+            "Resource": [
+              "arn:aws:secretsmanager:<AWS_REGION>:<AWS_ACCOUNT_ID>:secret:rds!cluster-*",
+              "arn:aws:secretsmanager:<AWS_REGION>:<AWS_ACCOUNT_ID>:secret:dentai-rag-*"
+            ]
+          },
+          {
+            "Sid": "ValkeyDescribe",
+            "Effect": "Allow",
+            "Action": [
+              "elasticache:DescribeServerlessCaches"
+            ],
+            "Resource": "*"
+          },
+          {
+            "Sid": "ValkeyIamConnect",
+            "Effect": "Allow",
+            "Action": [
+              "elasticache:Connect"
+            ],
+            "Resource": [
+              "arn:aws:elasticache:<AWS_REGION>:<AWS_ACCOUNT_ID>:serverlesscache:dentai-rag-valkey",
+              "arn:aws:elasticache:<AWS_REGION>:<AWS_ACCOUNT_ID>:user:dentai-rag-*"
+            ]
+          },
+          {
+            "Sid": "BedrockInvokeAndRerank",
+            "Effect": "Allow",
+            "Action": [
+              "bedrock:InvokeModel",
+              "bedrock:InvokeModelWithResponseStream",
+              "bedrock:Rerank"
+            ],
+            "Resource": "*"
+          }
+        ]
+      }
+  tags:
+    - key: Project
+      value: dentai-k8s-platform
+    - key: Component
+      value: rag-identity
+---
+apiVersion: eks.services.k8s.aws/v1alpha1
+kind: PodIdentityAssociation
+metadata:
+  name: dentai-rag-service-pod-identity
+  namespace: dentai-ai
+  labels:
+    app.kubernetes.io/name: rag-service
+    app.kubernetes.io/part-of: dentai-k8s-platform
+    app.kubernetes.io/component: rag-identity
+spec:
+  clusterName: <EKS_CLUSTER_NAME>
+  namespace: dentai-ai
+  # Must match the ServiceAccount used by the rag-service Deployment and ingestion CronJob
+  serviceAccount: rag-service-sa
+  roleRef:
+    from:
+      name: dentai-rag-service-role

@@ -3,7 +3,7 @@
 #   kubectl kustomize manifests/03-rag-data/rag
 #   kubectl apply -k manifests/03-rag-data/rag
 #
-# ACK CRDs (rds.services.k8s.aws, elasticache.services.k8s.aws) must be installed first.
+# ACK CRDs (rds, elasticache, iam, eks .services.k8s.aws) must be installed first.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: dentai-ai
@@ -11,6 +11,7 @@ namespace: dentai-ai
 resources:
   - ack-storage/aurora-pgvector.yaml
   - ack-storage/valkey-serverless.yaml
+  - ack-storage/iam-pod-identity.yaml
   - workloads/pgvector-init-job.yaml
   - workloads/rag-service-config.yaml
   - workloads/rag-service-deployment.yaml

@@ -28,16 +28,16 @@ data:
   HELP_CENTER_LOCALES: "en-us"
   LOG_LEVEL: "INFO"
 ---
-# ServiceAccount for the RAG pods. Attach an IRSA / Pod Identity role only when
-# EMBEDDING_PROVIDER or RERANK_PROVIDER is set to bedrock.
+# ServiceAccount for the RAG pods. AWS access (Aurora secret, Valkey, Bedrock)
+# is granted through EKS Pod Identity, see ack-storage/iam-pod-identity.yaml.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: rag-service-sa
   namespace: dentai-ai
-  annotations:
-    # Optional: eks.amazonaws.com/role-arn: arn:aws:iam::111122223333:role/dentai-rag-bedrock
-    eks.amazonaws.com/role-arn: arn:aws:iam::111122223333:role/dentai-rag-bedrock
+  # No IRSA annotation: AWS credentials come from the EKS Pod Identity
+  # association in ack-storage/iam-pod-identity.yaml (an IRSA role-arn
+  # annotation would take precedence over Pod Identity).
   labels:
     app.kubernetes.io/name: rag-service
     app.kubernetes.io/part-of: dentai-k8s-platform
