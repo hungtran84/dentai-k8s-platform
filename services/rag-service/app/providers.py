@@ -72,13 +72,36 @@ class TEIEmbedding:
         self._batch = max(1, batch_size)
         self._model = model
         self._prefixes = {"query": query_prefix, "document": document_prefix}
+        # Retry transient connection failures, e.g. while the embedding pod is
+        # restarted or moved to another node, so ingestion does not drop documents.
+        self._retries = 6
+        self._retry_backoff = 5.0
         # None = unknown; True = native TEI POST /embed; False = OpenAI-compatible POST /embeddings
         # (used by TEI-compatible servers such as Infinity, whose CPU image is multi-arch).
         self._native_tei: bool | None = None
 
+    async def _post(self, path: str, payload: dict[str, Any]) -> httpx.Response:
+        attempt = 0
+        while True:
+            try:
+                resp = await self._client.post(path, json=payload)
+                if resp.status_code in (502, 503, 504) and attempt < self._retries:
+                    raise httpx.RemoteProtocolError(f"embedding server returned {resp.status_code}")
+                return resp
+            except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout, httpx.RemoteProtocolError) as exc:
+                if attempt >= self._retries:
+                    raise
+                attempt += 1
+                delay = self._retry_backoff * attempt
+                logger.warning(
+                    "embedding request %s failed (%s), retry %d/%d in %.0fs",
+                    path, exc.__class__.__name__, attempt, self._retries, delay,
+                )
+                await asyncio.sleep(delay)
+
     async def _embed_batch(self, batch: list[str]) -> list[list[float]]:
         if self._native_tei is not False:
-            resp = await self._client.post("/embed", json={"inputs": batch, "truncate": True})
+            resp = await self._post("/embed", {"inputs": batch, "truncate": True})
             if resp.status_code != 404:
                 resp.raise_for_status()
                 self._native_tei = True
@@ -87,7 +110,7 @@ class TEIEmbedding:
         body: dict[str, Any] = {"input": batch}
         if self._model:
             body["model"] = self._model
-        resp = await self._client.post("/embeddings", json=body)
+        resp = await self._post("/embeddings", body)
         resp.raise_for_status()
         data = sorted(resp.json()["data"], key=lambda item: int(item.get("index", 0)))
         return [item["embedding"] for item in data]

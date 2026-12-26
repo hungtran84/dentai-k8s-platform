@@ -34,6 +34,9 @@ spec:
         app.kubernetes.io/name: tei-embedding
         app.kubernetes.io/part-of: dentai-k8s-platform
         app.kubernetes.io/component: rag-embedding
+      annotations:
+        # Keep Karpenter consolidation from evicting the embedding server mid-ingest
+        karpenter.sh/do-not-disrupt: "true"
     spec:
       nodeSelector:
         workloads/nodepool: apps-spot
