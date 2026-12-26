@@ -1,3 +1,24 @@
+# LiteLLM gateway: vLLM (Qwen3-8B-AWQ) is PRIMARY, Amazon Bedrock is FALLBACK only
+# (used while vLLM is scaled to 0, not Ready, or no GPU Spot node is available).
+#
+# Bedrock access uses EKS Pod Identity on ServiceAccount "litellm" (no static keys):
+#   aws eks create-pod-identity-association --cluster-name <cluster> \
+#     --namespace dentai-ai --service-account litellm \
+#     --role-arn arn:aws:iam::<account-id>:role/dentai-litellm-bedrock-invoke
+# The role trusts pods.eks.amazonaws.com and allows only
+# bedrock:InvokeModel / bedrock:InvokeModelWithResponseStream on the fallback
+# inference profile (arn:aws:bedrock:<region>:<account-id>:inference-profile/apac.amazon.nova-lite-v1:0)
+# and the foundation models behind it.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: litellm
+  namespace: dentai-ai
+  labels:
+    app.kubernetes.io/name: litellm
+    app.kubernetes.io/component: llm-gateway
+    app.kubernetes.io/part-of: dentai-k8s-platform
+---
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -10,23 +31,36 @@ metadata:
 data:
   config.yaml: |
     model_list:
+      # Primary: self-hosted vLLM, addressed directly (NOT via a KEDA HTTP interceptor),
+      # so when vllm-qwen3 has 0 endpoints the call fails fast and falls back to Bedrock.
       - model_name: dentai-qwen3-8b
         litellm_params:
           model: openai/Qwen/Qwen3-8B-AWQ
-          # Route through the KEDA HTTP interceptor so requests wake vLLM from 0.
-          api_base: http://keda-add-ons-http-interceptor-proxy.keda.svc.cluster.local:8080/v1
+          api_base: http://vllm-qwen3.dentai-ai.svc.cluster.local:8000/v1
           api_key: dummy
-          extra_headers:
-            Host: "vllm-qwen3.dentai-ai.svc.cluster.local"
-          # Must cover GPU cold start (node + image pull + model load).
-          timeout: 900
-          stream_timeout: 900
+          timeout: 300
+          stream_timeout: 300
+      # Fallback only: Amazon Bedrock Nova Lite (APAC cross-region inference profile).
+      - model_name: dentai-bedrock-fallback
+        litellm_params:
+          model: bedrock/apac.amazon.nova-lite-v1:0
+          aws_region_name: ap-northeast-2
+          # rag-service sends the vLLM/Qwen-only field chat_template_kwargs; Bedrock rejects unknown fields.
+          additional_drop_params: ["chat_template_kwargs"]
+          timeout: 120
+          stream_timeout: 120
+    router_settings:
+      fallbacks: [{"dentai-qwen3-8b": ["dentai-bedrock-fallback"]}]
+      num_retries: 0
+      allowed_fails: 1
+      # Short cooldown: once vLLM is Ready again, traffic returns to the primary within ~30s.
+      cooldown_time: 30
     litellm_settings:
       drop_params: true
-      request_timeout: 900
+      request_timeout: 300
+      # Exposes /metrics (requires the master key as Bearer token).
+      callbacks: ["prometheus"]
     general_settings:
-      # Stop LiteLLM background GET /v1/models discovery (every 10 min),
-      # which kept KEDA HTTP scaler active and prevented scale-to-zero.
       disable_model_info_refresh: true
 ---
 # Master key required by current LiteLLM images. Create it out-of-band, e.g.:
@@ -53,6 +87,7 @@ spec:
         app.kubernetes.io/name: litellm
         app.kubernetes.io/component: llm-gateway
     spec:
+      serviceAccountName: litellm
       nodeSelector:
         workloads/nodepool: apps-spot
       tolerations:
@@ -78,6 +113,10 @@ spec:
                 secretKeyRef:
                   name: litellm-master-key
                   key: LITELLM_MASTER_KEY
+            - name: AWS_REGION
+              value: ap-northeast-2
+            - name: AWS_DEFAULT_REGION
+              value: ap-northeast-2
           resources:
             requests:
               cpu: 250m

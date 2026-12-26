@@ -1,0 +1,62 @@
+# Traffic-threshold scaling for vLLM (replaces the former KEDA HTTPScaledObject).
+# KEDA reads LiteLLM's request counter from Prometheus and scales vllm-qwen3 0 <-> 1:
+#   - 1-4 chat requests within 5 minutes: vLLM stays at 0, Bedrock fallback answers.
+#   - more than activationThreshold (4) requests in 5 minutes: vLLM scales 0 -> 1 in the background.
+#   - after cooldownPeriod (900s) below threshold: vLLM scales back to 0.
+# Requires kube-prometheus-stack (Prometheus) scraping LiteLLM /metrics.
+
+# Scrape LiteLLM metrics. /metrics requires the LiteLLM master key as a Bearer token.
+# Adjust the "release" label to match your Prometheus serviceMonitorSelector.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: litellm
+  namespace: dentai-ai
+  labels:
+    app.kubernetes.io/name: litellm
+    app.kubernetes.io/component: llm-gateway
+    app.kubernetes.io/part-of: dentai-k8s-platform
+    release: prometheus-stack
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: litellm
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s
+      scrapeTimeout: 10s
+      authorization:
+        type: Bearer
+        credentials:
+          name: litellm-master-key
+          key: LITELLM_MASTER_KEY
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: vllm-qwen3
+  namespace: dentai-ai
+  labels:
+    app.kubernetes.io/name: vllm-qwen3
+    app.kubernetes.io/component: vllm
+    app.kubernetes.io/part-of: dentai-k8s-platform
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: vllm-qwen3
+  minReplicaCount: 0
+  maxReplicaCount: 1
+  pollingInterval: 15
+  cooldownPeriod: 900
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus-operated.monitoring.svc.cluster.local:9090
+        metricName: litellm_chat_requests_5m
+        # One increment per client chat request (fallbacks are not double counted).
+        query: sum(increase(litellm_proxy_total_requests_metric_total{namespace="dentai-ai",route="/v1/chat/completions"}[5m])) or vector(0)
+        threshold: "5"
+        activationThreshold: "4"
+        ignoreNullValues: "false"

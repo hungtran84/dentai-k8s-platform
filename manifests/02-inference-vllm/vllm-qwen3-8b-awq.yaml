@@ -18,7 +18,7 @@ metadata:
     app.kubernetes.io/component: vllm
     app.kubernetes.io/part-of: dentai-k8s-platform
 spec:
-  # Replica count is owned by the KEDA HTTPScaledObject (vllm-qwen3-httpscaledobject.yaml).
+  # Replica count is owned by the KEDA Prometheus ScaledObject (vllm-qwen3-scaledobject.yaml).
   replicas: 0
   strategy:
     type: Recreate

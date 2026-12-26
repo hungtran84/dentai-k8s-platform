@@ -6,7 +6,7 @@ Deploys the FastAPI AI Orchestrator (with HPA) and an Ingress resource tuned for
 
 `chat-ui.yaml` deploys a small static chat page (nginx) on the `apps-spot` pool for testing the RAG pipeline.
 It serves a self-contained `index.html` and proxies `/api/` to `rag-service:8080`, whose `POST /v1/chat`
-retrieves context and calls the LiteLLM gateway (which wakes vLLM from 0 through the KEDA HTTP interceptor).
+retrieves context and calls the LiteLLM gateway, which sends requests to vLLM (primary) and falls back to Amazon Bedrock while vLLM is scaled to 0 or not Ready.
 Proxy timeouts are 900s to tolerate GPU cold starts.
 
 ```bash
