@@ -1,0 +1,41 @@
+# ACK — dedicated ElastiCache Serverless for Valkey cache for the RAG service
+# (query embedding cache + retrieval result cache). Kept separate from any other
+# application cache so eviction behaviour, limits, and blast radius stay isolated.
+#
+# Serverless caches have no nodes to size; usage is capped below for cost control.
+# Replace the placeholder subnet IDs and security group ID (TCP 6379 from apps-spot).
+# Clients must connect with TLS: rediss://<endpoint>:6379
+apiVersion: elasticache.services.k8s.aws/v1alpha1
+kind: ServerlessCache
+metadata:
+  name: dentai-rag-valkey
+  namespace: dentai-ai
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+  labels:
+    app.kubernetes.io/name: dentai-rag-valkey
+    app.kubernetes.io/part-of: dentai-k8s-platform
+    app.kubernetes.io/component: rag-cache
+spec:
+  serverlessCacheName: dentai-rag-valkey
+  description: DentAI RAG query embedding and retrieval result cache
+  engine: valkey
+  majorEngineVersion: "8"
+  cacheUsageLimits:
+    dataStorage:
+      maximum: 2
+      unit: GB
+    eCPUPerSecond:
+      maximum: 5000
+  subnetIDs:
+    - subnet-0aaaaaaaaaaaaaaa1
+    - subnet-0bbbbbbbbbbbbbbb2
+    - subnet-0ccccccccccccccc3
+  securityGroupIDs:
+    - sg-0eeeeeeeeeeeeeeee5
+  snapshotRetentionLimit: 1
+  tags:
+    - key: Project
+      value: dentai-k8s-platform
+    - key: Component
+      value: rag-cache

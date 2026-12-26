@@ -1,0 +1,84 @@
+# Nightly incremental ingestion. Uses the per-source sync cursor (updated_at) and
+# content_hash diff, so unchanged documents are never re-embedded.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: rag-ingestion
+  namespace: dentai-ai
+  labels:
+    app.kubernetes.io/name: rag-ingestion
+    app.kubernetes.io/part-of: dentai-k8s-platform
+    app.kubernetes.io/component: rag
+spec:
+  schedule: "0 2 * * *"
+  timeZone: "Etc/UTC"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      ttlSecondsAfterFinished: 86400
+      activeDeadlineSeconds: 3600
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: rag-ingestion
+            app.kubernetes.io/part-of: dentai-k8s-platform
+        spec:
+          restartPolicy: OnFailure
+          serviceAccountName: rag-service-sa
+          nodeSelector:
+            workload-type: apps-spot
+            karpenter.sh/capacity-type: spot
+          tolerations:
+            - key: workload-type
+              operator: Equal
+              value: apps-spot
+              effect: NoSchedule
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: ingest
+              image: ghcr.io/hungtran84/dentai-rag-service:0.1.0
+              imagePullPolicy: IfNotPresent
+              command: ["python", "-m", "app.ingest"]
+              envFrom:
+                - configMapRef:
+                    name: rag-service-config
+              env:
+                - name: DATABASE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: dentai-rag-db-credentials
+                      key: database_url
+                - name: VALKEY_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: dentai-rag-cache-credentials
+                      key: valkey_url
+                      optional: true
+              resources:
+                requests:
+                  cpu: 200m
+                  memory: 512Mi
+                limits:
+                  cpu: "1"
+                  memory: 1Gi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: tmp
+              emptyDir:
+                sizeLimit: 256Mi

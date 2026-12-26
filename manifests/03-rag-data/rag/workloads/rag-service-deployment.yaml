@@ -1,0 +1,173 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rag-service
+  namespace: dentai-ai
+  labels:
+    app.kubernetes.io/name: rag-service
+    app.kubernetes.io/part-of: dentai-k8s-platform
+    app.kubernetes.io/component: rag
+spec:
+  replicas: 2
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: rag-service
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: rag-service
+        app.kubernetes.io/part-of: dentai-k8s-platform
+        app.kubernetes.io/component: rag
+    spec:
+      serviceAccountName: rag-service-sa
+      terminationGracePeriodSeconds: 45
+      # Schedule on the Karpenter apps-spot Graviton CPU Spot pool
+      nodeSelector:
+        workload-type: apps-spot
+        karpenter.sh/capacity-type: spot
+      tolerations:
+        - key: workload-type
+          operator: Equal
+          value: apps-spot
+          effect: NoSchedule
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: rag-service
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: rag-service
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: rag-service
+          # Build multi-arch (linux/arm64) from services/rag-service/Dockerfile
+          image: ghcr.io/hungtran84/dentai-rag-service:0.1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: rag-service-config
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: dentai-rag-db-credentials
+                  key: database_url
+            - name: VALKEY_URL
+              valueFrom:
+                secretKeyRef:
+                  name: dentai-rag-cache-credentials
+                  key: valkey_url
+                  optional: true
+          resources:
+            requests:
+              cpu: 200m
+              memory: 384Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          lifecycle:
+            preStop:
+              exec:
+                # Give endpoints/load balancers time to drain before SIGTERM
+                command: ["/bin/sh", "-c", "sleep 10"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rag-service
+  namespace: dentai-ai
+  labels:
+    app.kubernetes.io/name: rag-service
+    app.kubernetes.io/part-of: dentai-k8s-platform
+spec:
+  selector:
+    app.kubernetes.io/name: rag-service
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: rag-service-hpa
+  namespace: dentai-ai
+  labels:
+    app.kubernetes.io/name: rag-service
+    app.kubernetes.io/part-of: dentai-k8s-platform
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: rag-service
+  minReplicas: 2
+  maxReplicas: 8
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: rag-service-pdb
+  namespace: dentai-ai
+  labels:
+    app.kubernetes.io/name: rag-service
+    app.kubernetes.io/part-of: dentai-k8s-platform
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: rag-service

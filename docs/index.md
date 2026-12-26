@@ -33,6 +33,7 @@ This platform demonstrates how an SRE / Platform Engineering team can serve doma
 - [System Overview](architecture/overview.md) — End-to-end architecture, SSE streaming flow, and node isolation
 - [Model Selection](architecture/model-selection.md) — Open-weight medical & multilingual model comparison
 - [Security & Compliance](architecture/security-compliance.md) — HIPAA/GDPR controls, PHI redaction, and clinical safety
+- [RAG Service](components/rag-service.md) — Layer 3 retrieval API, ingestion pipeline, hybrid search, and serverless storage on `apps-spot`
 - [On-Demand Deployment Guide](deployment/on-demand-guide.md) — Step-by-step `kubectl` & `helm` rollout
 - [FinOps & GPU Spot](operations/cost-finops.md) — Cost breakdown and scale-to-zero strategy
 - [Observability & Evals](operations/observability-eval.md) — vLLM KPIs, Langfuse tracing, and clinical golden-set evals

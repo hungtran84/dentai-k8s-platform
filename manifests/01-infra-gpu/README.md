@@ -8,4 +8,12 @@ Provisions on-demand `amd64` Bottlerocket NVIDIA GPU Spot nodes (`g6.2xlarge`, `
 make deploy-infra-gpu
 ```
 
+## apps-spot CPU Pool
+
+`karpenter-nodepool-apps-spot.yaml` and `karpenter-ec2nodeclass-apps-spot.yaml` add a Graviton (`arm64`) CPU **Spot** pool labelled `workload-type: apps-spot` and tainted `workload-type=apps-spot:NoSchedule`. The RAG service, its ingestion CronJob, and the pgvector schema init Job schedule onto this pool.
+
+```bash
+make deploy-apps-spot
+```
+
 Update `role` and `karpenter.sh/discovery` tags in `karpenter-ec2nodeclass-gpu.yaml` to match your EKS cluster name before applying.

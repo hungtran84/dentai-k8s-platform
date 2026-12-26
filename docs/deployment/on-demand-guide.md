@@ -39,6 +39,8 @@ export S3_BUCKET="s3://dentai-model-weights"
 
     # Layer 3: AI App & Platform (steps 03-06 — peer components on arm64 CPU)
     make deploy-rag
+    make deploy-apps-spot
+    make deploy-rag-service
     make deploy-guardrails
     make deploy-orchestrator
     make deploy-observability

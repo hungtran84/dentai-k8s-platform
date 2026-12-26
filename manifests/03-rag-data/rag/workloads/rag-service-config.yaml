@@ -1,0 +1,43 @@
+# Non-secret runtime configuration for the RAG service and ingestion CronJob.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rag-service-config
+  namespace: dentai-ai
+  labels:
+    app.kubernetes.io/name: rag-service
+    app.kubernetes.io/part-of: dentai-k8s-platform
+data:
+  EMBEDDING_PROVIDER: "tei"
+  EMBEDDING_MODEL: "BAAI/bge-m3"
+  EMBEDDING_BASE_URL: "http://embeddings-bge-m3.dentai-ai.svc.cluster.local:8080"
+  EMBEDDING_DIM: "1024"
+  RERANK_PROVIDER: "tei"
+  RERANK_MODEL: "BAAI/bge-reranker-v2-m3"
+  RERANK_BASE_URL: "http://reranker-bge-v2-m3.dentai-ai.svc.cluster.local:8080"
+  AWS_REGION: "us-west-2"
+  BEDROCK_EMBEDDING_MODEL_ID: "amazon.titan-embed-text-v2:0"
+  BEDROCK_RERANK_MODEL_ID: "cohere.rerank-v3-5:0"
+  RETRIEVAL_CANDIDATES: "20"
+  DEFAULT_TOP_K: "5"
+  CACHE_TTL_SECONDS: "3600"
+  EMBEDDING_CACHE_TTL_SECONDS: "86400"
+  INGEST_SOURCES: "local"
+  LOCAL_DOCS_PATH: "/app/sample_kb"
+  # HELP_CENTER_BASE_URL: "https://help.example.com"
+  HELP_CENTER_LOCALES: "en-us"
+  LOG_LEVEL: "INFO"
+---
+# ServiceAccount for the RAG pods. Attach an IRSA / Pod Identity role only when
+# EMBEDDING_PROVIDER or RERANK_PROVIDER is set to bedrock.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: rag-service-sa
+  namespace: dentai-ai
+  annotations:
+    # Optional: eks.amazonaws.com/role-arn: arn:aws:iam::111122223333:role/dentai-rag-bedrock
+    eks.amazonaws.com/role-arn: arn:aws:iam::111122223333:role/dentai-rag-bedrock
+  labels:
+    app.kubernetes.io/name: rag-service
+    app.kubernetes.io/part-of: dentai-k8s-platform

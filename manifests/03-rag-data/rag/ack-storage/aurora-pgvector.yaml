@@ -1,0 +1,87 @@
+# ACK (AWS Controllers for Kubernetes) — dedicated Aurora PostgreSQL Serverless v2
+# cluster for the RAG knowledge base (pgvector + full-text search).
+#
+# Prerequisites (owned by Terraform / platform team, not by this GitOps app):
+#   - ACK rds-controller installed with an IAM role (IRSA / Pod Identity)
+#   - Private DB subnets and a security group allowing TCP 5432 from apps-spot nodes
+# Replace the placeholder subnet IDs and security group ID before applying.
+#
+# ACK provisions the AWS infrastructure only; the schema (CREATE EXTENSION vector,
+# tables, HNSW/GIN indexes) is applied afterwards by workloads/pgvector-init-job.yaml.
+apiVersion: rds.services.k8s.aws/v1alpha1
+kind: DBSubnetGroup
+metadata:
+  name: dentai-rag-aurora
+  namespace: dentai-ai
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+  labels:
+    app.kubernetes.io/name: dentai-rag-aurora
+    app.kubernetes.io/part-of: dentai-k8s-platform
+    app.kubernetes.io/component: rag-storage
+spec:
+  name: dentai-rag-aurora
+  description: Private subnets for the DentAI RAG Aurora PostgreSQL Serverless v2 cluster
+  subnetIDs:
+    - subnet-0aaaaaaaaaaaaaaa1
+    - subnet-0bbbbbbbbbbbbbbb2
+    - subnet-0ccccccccccccccc3
+  tags:
+    - key: Project
+      value: dentai-k8s-platform
+---
+apiVersion: rds.services.k8s.aws/v1alpha1
+kind: DBCluster
+metadata:
+  name: dentai-rag-aurora
+  namespace: dentai-ai
+  annotations:
+    # Never delete the knowledge base because a manifest or Argo CD app was pruned
+    argocd.argoproj.io/sync-options: Prune=false
+    rds.services.k8s.aws/skip-final-snapshot: "false"
+  labels:
+    app.kubernetes.io/name: dentai-rag-aurora
+    app.kubernetes.io/part-of: dentai-k8s-platform
+    app.kubernetes.io/component: rag-storage
+spec:
+  dbClusterIdentifier: dentai-rag-aurora
+  engine: aurora-postgresql
+  engineVersion: "16.4"
+  databaseName: dentai_rag
+  masterUsername: dentai_rag_admin
+  # Master password is generated and rotated in AWS Secrets Manager
+  manageMasterUserPassword: true
+  dbSubnetGroupName: dentai-rag-aurora
+  vpcSecurityGroupIDs:
+    - sg-0dddddddddddddddd4
+  storageEncrypted: true
+  backupRetentionPeriod: 7
+  deletionProtection: true
+  # Scale-to-zero: pause to 0 ACU after 5 minutes idle, burst up to 4 ACU
+  serverlessV2ScalingConfiguration:
+    minCapacity: 0
+    maxCapacity: 4
+    secondsUntilAutoPause: 300
+  tags:
+    - key: Project
+      value: dentai-k8s-platform
+    - key: Component
+      value: rag-storage
+---
+apiVersion: rds.services.k8s.aws/v1alpha1
+kind: DBInstance
+metadata:
+  name: dentai-rag-aurora-1
+  namespace: dentai-ai
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+  labels:
+    app.kubernetes.io/name: dentai-rag-aurora
+    app.kubernetes.io/part-of: dentai-k8s-platform
+    app.kubernetes.io/component: rag-storage
+spec:
+  dbInstanceIdentifier: dentai-rag-aurora-1
+  dbInstanceClass: db.serverless
+  engine: aurora-postgresql
+  dbClusterIdentifier: dentai-rag-aurora
+  publiclyAccessible: false

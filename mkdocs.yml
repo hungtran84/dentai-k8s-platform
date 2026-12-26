@@ -57,6 +57,8 @@ nav:
       - System Overview: architecture/overview.md
       - Model Selection: architecture/model-selection.md
       - Security & Compliance: architecture/security-compliance.md
+  - Components:
+      - RAG Service: components/rag-service.md
   - Deployment:
       - On-Demand Guide: deployment/on-demand-guide.md
   - Operations:

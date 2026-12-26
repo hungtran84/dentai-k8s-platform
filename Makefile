@@ -1,5 +1,5 @@
 SHELL := /bin/bash
-.PHONY: help deploy-namespaces deploy-infra-gpu deploy-inference deploy-rag         deploy-guardrails deploy-orchestrator deploy-observability deploy-all         scale-down scale-up status validate docs-serve teardown-all
+.PHONY: help deploy-namespaces deploy-infra-gpu deploy-inference deploy-rag deploy-apps-spot deploy-rag-service deploy-guardrails deploy-orchestrator deploy-observability deploy-all         scale-down scale-up status validate docs-serve teardown-all
 
 # Default model variant: medgemma-e4b | medgemma-26b-moe | qwen3-30b
 MODEL ?= medgemma-e4b
@@ -37,6 +37,13 @@ deploy-rag: ## Layer 03: Deploy pgvector schema, BGE-M3 embeddings, reranker, an
 	helm repo add valkey https://valkey.io/valkey-helm/ --force-update || true
 	@echo "Tip: Install Valkey with: helm upgrade --install valkey oci://registry-1.docker.io/bitnamicharts/valkey -n $(NAMESPACE_AI) -f manifests/03-rag-data/valkey-values.yaml"
 
+deploy-apps-spot: ## Layer 01: Install the Karpenter apps-spot Graviton CPU Spot NodePool for Layer 3 services
+	kubectl apply -f manifests/01-infra-gpu/karpenter-ec2nodeclass-apps-spot.yaml
+	kubectl apply -f manifests/01-infra-gpu/karpenter-nodepool-apps-spot.yaml
+
+deploy-rag-service: ## Layer 03: Deploy RAG service, ingestion CronJob, and ACK serverless Aurora pgvector + Valkey
+	kubectl apply -k manifests/03-rag-data/rag
+
 deploy-guardrails: ## Layer 04: Deploy Microsoft Presidio (PHI/PII) and clinical safety policies
 	kubectl apply -f manifests/04-guardrails/guardrails-configmap.yaml
 	kubectl apply -f manifests/04-guardrails/presidio-analyzer.yaml
@@ -52,7 +59,7 @@ deploy-observability: ## Layer 06: Deploy vLLM ServiceMonitor, Prometheus alerts
 	kubectl apply -f manifests/06-observability/grafana-vllm-dashboard-cm.yaml
 	@echo "Tip: Install Langfuse with: helm upgrade --install langfuse langfuse/langfuse -n $(NAMESPACE_OBS) -f manifests/06-observability/langfuse-values.yaml"
 
-deploy-all: deploy-namespaces deploy-infra-gpu deploy-inference deploy-rag deploy-guardrails deploy-orchestrator deploy-observability ## Deploy all layers in order
+deploy-all: deploy-namespaces deploy-infra-gpu deploy-inference deploy-rag deploy-apps-spot deploy-rag-service deploy-guardrails deploy-orchestrator deploy-observability ## Deploy all layers in order
 
 scale-down: ## FinOps: Scale vLLM GPU deployments to 0 so Karpenter terminates Spot GPU nodes
 	kubectl -n $(NAMESPACE_GPU) scale deployment -l app.kubernetes.io/component=vllm --replicas=0

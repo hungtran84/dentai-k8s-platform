@@ -36,22 +36,27 @@ The platform follows a strict **3-layer dependency model** (`Layer 3 → Layer 2
 | **Layer 1: Compute & GPU Infra** | `01-infra-gpu/` | Karpenter EC2NodeClass & Spot NodePool, NVIDIA Device Plugin | On-demand `amd64` NVIDIA GPU Spot provisioning (`g6`/`g6e`) with taints |
 | **Layer 2: Model Inference** | `02-inference-vllm/` | vLLM (MedGemma 2 / Qwen3), LiteLLM, KEDA | Self-hosted inference, S3 `s5cmd` weight loader, scale-to-zero (depends on L1) |
 | **Layer 3: AI App & Platform** | `03-rag-data/` | pgvector schema/init, BGE-M3, Reranker, Valkey | Hybrid vector + full-text dental knowledge retrieval & caching |
+| **Layer 3: AI App & Platform** | `03-rag-data/rag/` | RAG service, ACK Aurora PostgreSQL Serverless v2 (`pgvector`), ACK ElastiCache Serverless for Valkey, ingestion CronJob on `apps-spot` | Standalone retrieval API (`POST /v1/retrieve`) serving cited chunks to any LLM |
 | **Layer 3: AI App & Platform** | `04-guardrails/` | Presidio Analyzer/Anonymizer, Clinical Safety Rules | PHI/PII masking and deterministic red-flag clinical safety enforcement |
 | **Layer 3: AI App & Platform** | `05-orchestrator-gateway/` | FastAPI AI Orchestrator, SSE Ingress | End-to-end streaming orchestration with HPA (calls L2 for inference) |
 | **Layer 3: AI App & Platform** | `06-observability/` | ServiceMonitor, PrometheusRule, Grafana CM, Langfuse | TTFT/TPOT/KV-cache dashboards, SLO alerts, and LLM tracing |
 | **App & Tooling** | `services/ai-orchestrator/` | Minimal FastAPI MVP service | Runnable SSE streaming orchestrator with Presidio + vLLM hooks |
+| **App & Tooling** | `services/rag-service/` | FastAPI RAG service | Hybrid retrieval (pgvector HNSW + `tsvector` RRF + rerank), Help Center / Markdown ingestion, local Docker Compose stack |
 | **App & Tooling** | `scripts/` | `sync-weights-to-s3.sh`, `smoke-test.sh` | Model weight mirroring and end-to-end SSE smoke tests |
 | **Documentation** | `docs/` & `mkdocs.yml` | MkDocs Material site | Architecture, security, FinOps, and deployment documentation |
 
----|---|---|
+| Path | Contents | Description |
+|---|---|---|
 | `manifests/00-namespace-rbac/` | Namespaces, RBAC, NetworkPolicies | Strict isolation between CPU app workloads and GPU inference pods |
 | `manifests/01-infra-gpu/` | Karpenter EC2NodeClass & NodePool, NVIDIA Device Plugin | On-demand `amd64` NVIDIA GPU Spot provisioning with taints |
 | `manifests/02-inference-vllm/` | vLLM (MedGemma 2 / Qwen3), LiteLLM, KEDA | Self-hosted inference, S3 `s5cmd` weight loader, scale-to-zero |
 | `manifests/03-rag-data/` | pgvector schema/init, BGE-M3, Reranker, Valkey | Hybrid vector + full-text dental knowledge retrieval & caching |
+| `manifests/03-rag-data/rag/` | RAG service + ACK serverless Aurora `pgvector` & Valkey on `apps-spot` | Retrieval API, nightly incremental ingestion, scale-to-zero storage |
 | `manifests/04-guardrails/` | Presidio Analyzer/Anonymizer, Clinical Safety Rules | PHI/PII masking and red-flag clinical safety enforcement |
 | `manifests/05-orchestrator-gateway/` | FastAPI AI Orchestrator, SSE Ingress / VirtualService | End-to-end streaming orchestration with HPA |
 | `manifests/06-observability/` | ServiceMonitor, PrometheusRule, Grafana CM, Langfuse | TTFT/TPOT/KV-cache dashboards, alerts, and LLM tracing |
 | `services/ai-orchestrator/` | Minimal FastAPI MVP service | Runnable SSE streaming orchestrator with Presidio + vLLM hooks |
+| `services/rag-service/` | FastAPI RAG service | Hybrid retrieval (pgvector HNSW + `tsvector` RRF + rerank), Help Center / Markdown ingestion, local Docker Compose stack |
 | `scripts/` | `sync-weights-to-s3.sh`, `smoke-test.sh` | Model weight mirroring and end-to-end SSE smoke tests |
 | `docs/` & `mkdocs.yml` | MkDocs Material site | Full architecture, security, FinOps, and deployment documentation |
 
@@ -76,6 +81,8 @@ make deploy-inference MODEL=medgemma-e4b
 
 # Layer 3: AI App & Platform (peer components on arm64 CPU)
 make deploy-rag
+make deploy-apps-spot      # Karpenter apps-spot CPU pool for the RAG service
+make deploy-rag-service   # RAG service + ACK serverless Aurora pgvector & Valkey
 make deploy-guardrails
 make deploy-orchestrator
 make deploy-observability
