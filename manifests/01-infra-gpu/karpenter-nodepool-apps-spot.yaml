@@ -1,8 +1,8 @@
 # apps-spot: low-cost Graviton (arm64) CPU Spot pool for Layer 3 services such as
 # the RAG service, its ingestion CronJob, and the pgvector schema init Job.
 # Pods opt in with:
-#   nodeSelector: {workload-type: apps-spot, karpenter.sh/capacity-type: spot}
-#   tolerations:  [{key: workload-type, operator: Equal, value: apps-spot, effect: NoSchedule}]
+#   nodeSelector: {workloads/nodepool: apps-spot, karpenter.sh/capacity-type: spot}
+#   tolerations:  [{key: workloads/nodepool, operator: Equal, value: apps-spot, effect: NoSchedule}]
 apiVersion: karpenter.sh/v1
 kind: NodePool
 metadata:
@@ -11,14 +11,14 @@ spec:
   template:
     metadata:
       labels:
-        workload-type: apps-spot
+        workloads/nodepool: apps-spot
     spec:
       nodeClassRef:
         group: karpenter.k8s.aws
         kind: EC2NodeClass
         name: apps-spot-bottlerocket
       taints:
-        - key: workload-type
+        - key: workloads/nodepool
           value: apps-spot
           effect: NoSchedule
       requirements:

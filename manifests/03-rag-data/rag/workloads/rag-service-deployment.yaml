@@ -29,10 +29,10 @@ spec:
       terminationGracePeriodSeconds: 45
       # Schedule on the Karpenter apps-spot Graviton CPU Spot pool
       nodeSelector:
-        workload-type: apps-spot
+        workloads/nodepool: apps-spot
         karpenter.sh/capacity-type: spot
       tolerations:
-        - key: workload-type
+        - key: workloads/nodepool
           operator: Equal
           value: apps-spot
           effect: NoSchedule

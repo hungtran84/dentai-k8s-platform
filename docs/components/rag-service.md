@@ -149,10 +149,10 @@ All RAG pods select the pool with:
 
 ```yaml
 nodeSelector:
-  workload-type: apps-spot
+  workloads/nodepool: apps-spot
   karpenter.sh/capacity-type: spot
 tolerations:
-  - key: workload-type
+  - key: workloads/nodepool
     operator: Equal
     value: apps-spot
     effect: NoSchedule
