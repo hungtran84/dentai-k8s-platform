@@ -24,6 +24,10 @@ data:
     litellm_settings:
       drop_params: true
       request_timeout: 900
+    general_settings:
+      # Stop LiteLLM background GET /v1/models discovery (every 10 min),
+      # which kept KEDA HTTP scaler active and prevented scale-to-zero.
+      disable_model_info_refresh: true
 ---
 # Master key required by current LiteLLM images. Create it out-of-band, e.g.:
 #   kubectl create secret generic litellm-master-key -n dentai-ai \
