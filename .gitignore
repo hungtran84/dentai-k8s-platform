@@ -20,3 +20,6 @@ site/
 .vscode/
 .idea/
 *.swp
+
+# Local Kustomize overlays containing environment-specific cloud IDs
+**/overlays/*-local/
