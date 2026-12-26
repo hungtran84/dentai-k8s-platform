@@ -196,6 +196,31 @@ class Database:
             row["cosine_similarity"] = float(row["cosine_similarity"])
         return rows
 
+    async def chunks_for_articles(
+        self,
+        doc_ids: Sequence[str],
+        query_embedding: Sequence[float],
+    ) -> list[dict[str, Any]]:
+        """Return chunks of the given documents, closest to the query embedding first."""
+        if not doc_ids:
+            return []
+        sql = """
+        SELECT c.id, c.doc_id, c.chunk_index, c.title, c.heading_path, c.content,
+               c.citation_url, c.metadata,
+               1 - (c.embedding <=> %(query_vec)s::vector) AS cosine_similarity
+        FROM kb_chunks c
+        WHERE c.doc_id = ANY(%(doc_ids)s)
+        ORDER BY c.embedding <=> %(query_vec)s::vector
+        """
+        params = {"query_vec": vector_literal(query_embedding), "doc_ids": list(doc_ids)}
+        async with self._pool.connection() as conn:
+            cur = await conn.execute(sql, params)
+            rows = await cur.fetchall()
+        for row in rows:
+            row["cosine_similarity"] = float(row["cosine_similarity"])
+            row.setdefault("rrf_score", 0.0)
+        return rows
+
     # --- Ingestion ---------------------------------------------------------
     async def existing_hashes(self, source: str) -> dict[str, str]:
         async with self._pool.connection() as conn:

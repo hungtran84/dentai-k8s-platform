@@ -391,3 +391,276 @@ def test_chat_grounds_answer_and_caps_history(client, monkeypatch):
 def test_chat_validates_input(client):
     assert client.post("/v1/chat", json={"query": ""}).status_code == 422
     assert client.post("/v1/chat", json={"query": "x", "history": [{"role": "bot", "content": "y"}]}).status_code == 422
+
+
+# --- 0.1.3: diversity, multi-clause splitting, RRF fusion, strict grounding ----
+from app.main import (  # noqa: E402
+    RETRIEVAL_VERSION,
+    diversify_chunks,
+    fuse_query_results,
+    normalize_content,
+    split_sub_queries,
+)
+
+HARD_QUERY = (
+    "Our clinic uses an i900 Mobility scanner on a hospital enterprise Wi-Fi (2.4 GHz) "
+    "and it keeps disconnecting mid-scan. Will we lose the scan data already captured, "
+    "what exact Wi-Fi requirements do we need to change, and if we also start seeing "
+    "accuracy issues afterward, how should we recalibrate the i900?"
+)
+
+
+def _row(cid: int, doc: str, content: str, cos: float = 0.5) -> dict[str, Any]:
+    return {
+        "id": cid, "doc_id": doc, "chunk_index": 0, "title": f"Title {doc}", "heading_path": "",
+        "content": content, "citation_url": None, "metadata": {"lang": "en-us"},
+        "rrf_score": 0.03, "cosine_similarity": cos,
+    }
+
+
+def test_normalize_content_collapses_whitespace_and_case():
+    assert normalize_content("  Use  5 GHz\n\nWi-Fi\t") == "use 5 ghz wi-fi"
+
+
+def test_diversify_drops_identical_content_across_documents():
+    scored = [
+        (_row(1, "doc-en", "Restart the scanner and reconnect to Wi-Fi."), 0.9),
+        (_row(2, "doc-en-copy", "restart the scanner\n and   reconnect to wi-fi. "), 0.8),
+        (_row(3, "doc-b", "Use the 5 GHz band."), 0.7),
+    ]
+    picked = diversify_chunks(scored, top_k=3, max_chunks_per_doc=2)
+    assert [r["id"] for r, _ in picked] == [1, 3]
+
+
+def test_diversify_caps_chunks_per_document_and_fills_top_k():
+    scored = [
+        (_row(1, "quality", "quality part 1"), 0.9),
+        (_row(2, "quality", "quality part 2"), 0.85),
+        (_row(3, "quality", "quality part 3"), 0.8),
+        (_row(4, "quality", "quality part 4"), 0.75),
+        (_row(5, "wifi-specs", "WPA2/WPA3-Personal AES"), 0.7),
+        (_row(6, "calibration", "Calibrate every 90 days"), 0.6),
+    ]
+    picked = diversify_chunks(scored, top_k=4, max_chunks_per_doc=2)
+    ids = [r["id"] for r, _ in picked]
+    assert ids == [1, 2, 5, 6]
+    docs = [r["doc_id"] for r, _ in picked]
+    assert docs.count("quality") == 2
+
+
+def test_diversify_respects_min_score():
+    scored = [(_row(1, "a", "x"), 0.9), (_row(2, "b", "y"), 0.2)]
+    assert [r["id"] for r, _ in diversify_chunks(scored, 5, 2, min_score=0.5)] == [1]
+
+
+def test_split_sub_queries_keeps_full_query_first_and_splits_compound_question():
+    parts = split_sub_queries(HARD_QUERY)
+    assert parts[0] == HARD_QUERY
+    joined = " || ".join(parts[1:]).lower()
+    assert "lose the scan data" in joined
+    assert "wi-fi requirements" in joined
+    assert "recalibrate" in joined
+    assert 3 <= len(parts) <= 5
+    # Product context from the first sentence is carried into clauses lacking it.
+    data_loss = next(p for p in parts[1:] if "lose the scan data" in p)
+    assert "i900" in data_loss.lower()
+    # The conditional "and if ... afterward, how ..." stays one sub-question.
+    calib = next(p for p in parts[1:] if "recalibrate" in p)
+    assert "accuracy issues" in calib
+
+
+def test_split_sub_queries_leaves_short_queries_untouched():
+    assert split_sub_queries("scanner wifi drops") == ["scanner wifi drops"]
+    ko = "구강 스캐너가 스캔 중에 Wi-Fi 연결이 계속 끊깁니다. 무엇을 확인해야 하나요?"
+    assert split_sub_queries(ko) == [ko]
+    long_single = (
+        "Please explain in detail how the intraoral scanner connects to the clinic network "
+        "when the laptop is started for the first time in the morning"
+    )
+    assert len(long_single) >= 90
+    assert split_sub_queries(long_single) == [long_single]
+
+
+def test_fuse_query_results_rrf_promotes_chunks_found_by_several_sub_queries():
+    full = [_row(1, "a", "a1"), _row(2, "b", "b1"), _row(3, "c", "c1")]
+    sub = [_row(3, "c", "c1"), _row(4, "d", "d1")]
+    fused = fuse_query_results([full, sub], k=60)
+    ids = [r["id"] for r, _ in fused]
+    assert ids[0] == 3  # rank 3 in full + rank 1 in sub beats rank 1 only in full
+    scores = {r["id"]: s for r, s in fused}
+    assert scores[3] == pytest.approx(1 / 63 + 1 / 61)
+    assert scores[1] == pytest.approx(1 / 61)
+    assert set(ids) == {1, 2, 3, 4}
+    assert fused[0][0]["rrf_score"] == pytest.approx(scores[3])
+
+
+class MultiQueryDB(FakeDB):
+    """Returns overlapping candidates; the calibration doc only shows up for a sub-query."""
+
+    async def hybrid_search(self, query_embedding, query_text, filters=None, candidates=20, rrf_k=60):
+        self.calls.append({"query": query_text, "candidates": candidates})
+        quality = [
+            _row(1, "quality", "Poor scan quality: check lighting.", 0.80),
+            _row(2, "quality", "Poor scan quality: clean the mirror.", 0.78),
+            _row(3, "quality", "Poor scan quality: check lighting.", 0.77),  # duplicate content
+            _row(4, "quality", "Poor scan quality: update firmware.", 0.76),
+        ]
+        if "recalibrate" in query_text.lower() and query_text != HARD_QUERY:
+            return [_row(10, "calibration", "Scanner Calibration: run Calibrate now.", 0.7), *quality]
+        if "wi-fi requirements" in query_text.lower() and query_text != HARD_QUERY:
+            return [_row(20, "wifi-specs", "Use WPA2/WPA3-Personal with AES.", 0.7), *quality]
+        return quality + [_row(5, "mobility", "i900 Mobility disconnects on enterprise Wi-Fi.", 0.6)]
+
+
+class CountingEmbedder(FakeEmbedder):
+    def __init__(self):
+        self.batches: list[list[str]] = []
+
+    async def embed(self, texts, input_type="document"):
+        self.batches.append(list(texts))
+        return await super().embed(texts, input_type)
+
+
+def _wire(client, db, embedder):
+    app = client.app
+    app.state.db = db
+    settings = Settings(valkey_url="", ingest_sources="local", rerank_provider="none")
+    app.state.settings = settings
+    app.state.retriever = main_module.Retriever(db, Cache(""), embedder, FakeRerankerNone(), settings)
+
+
+class FakeRerankerNone:
+    name = "none"
+
+    async def rerank(self, query, documents, top_n):
+        raise AssertionError("reranker disabled")
+
+    async def close(self):
+        pass
+
+
+def test_retrieve_multi_clause_query_batches_embedding_and_diversifies(client):
+    db, emb = MultiQueryDB(), CountingEmbedder()
+    _wire(client, db, emb)
+    resp = client.post("/v1/retrieve", json={"query": HARD_QUERY, "top_k": 8, "rerank": False})
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    docs = [c["doc_id"] for c in body["chunks"]]
+    assert "calibration" in docs and "wifi-specs" in docs and "mobility" in docs
+    assert docs.count("quality") <= 2
+    contents = [normalize_content(c["content"]) for c in body["chunks"]]
+    assert len(contents) == len(set(contents))
+    # One batched embedding call for [full query, *sub-queries].
+    assert len(emb.batches) == 1 and emb.batches[0][0] == HARD_QUERY and len(emb.batches[0]) >= 3
+    assert len(db.calls) == len(emb.batches[0])
+    assert all(c["candidates"] >= 32 for c in db.calls)
+
+
+def test_retrieve_short_query_uses_single_search_and_wider_pool(client):
+    db, emb = MultiQueryDB(), CountingEmbedder()
+    _wire(client, db, emb)
+    resp = client.post("/v1/retrieve", json={"query": "scanner wifi drops", "top_k": 3, "rerank": False})
+    assert resp.status_code == 200
+    assert len(db.calls) == 1
+    assert db.calls[0]["candidates"] == 24
+    docs = [c["doc_id"] for c in resp.json()["chunks"]]
+    assert docs.count("quality") <= 2
+
+
+def test_max_chunks_per_doc_override_per_request(client):
+    db, emb = MultiQueryDB(), CountingEmbedder()
+    _wire(client, db, emb)
+    resp = client.post(
+        "/v1/retrieve",
+        json={"query": "scanner wifi drops", "top_k": 4, "rerank": False, "max_chunks_per_doc": 4},
+    )
+    docs = [c["doc_id"] for c in resp.json()["chunks"]]
+    assert docs.count("quality") == 3  # duplicate-content chunk still removed
+
+
+def test_retrieval_cache_key_includes_retrieval_version():
+    import inspect
+
+    src = inspect.getsource(main_module.Retriever.retrieve)
+    assert '"rv": RETRIEVAL_VERSION' in src
+    assert '"mpd": max_per_doc' in src
+    assert RETRIEVAL_VERSION != ""
+
+
+def test_chat_system_prompt_enforces_strict_grounding(client, monkeypatch):
+    captured: dict[str, Any] = {}
+
+    async def fake_call(settings, payload):
+        captured.update(payload)
+        return {"choices": [{"message": {"content": "ok [1]"}}], "usage": {}}
+
+    monkeypatch.setattr(main_module, "call_litellm", fake_call)
+    resp = client.post("/v1/chat", json={"query": HARD_QUERY, "top_k": 8})
+    assert resp.status_code == 200
+    system = captured["messages"][0]["content"]
+    assert "EVERY sub-question" in system
+    assert "NEVER infer, assume or extrapolate" in system
+    assert "does not specify that detail" in system
+    assert "exact technical specifications" in system
+    assert "matching the exact numbered context chunks" in system
+
+
+# --- Linked-article expansion -------------------------------------------------
+from app.main import linked_article_doc_ids, merge_linked_chunks  # noqa: E402
+
+
+def test_linked_article_doc_ids_keeps_locale_and_skips_present_docs():
+    rows = [
+        {
+            "doc_id": "hc:en-us:100",
+            "content": "Refer to [Guide](https://help.example.com/hc/en-us/articles/200-specs) and "
+            "[self](https://help.example.com/hc/en-us/articles/100).",
+        },
+        {"doc_id": "hc:ko:300", "content": "자세한 내용은 참고: [x](https://help.example.com/hc/ko/articles/400)"},
+        {"doc_id": "hc:ko:301", "content": "- [incidental](https://help.example.com/hc/ko/articles/401)"},
+        {"doc_id": "kb-local", "content": "[y](https://help.example.com/hc/en-us/articles/500)"},
+    ]
+    assert linked_article_doc_ids(rows) == ["hc:en-us:200", "hc:ko:400"]
+    assert linked_article_doc_ids(rows, limit=1) == ["hc:en-us:200"]
+
+
+def test_merge_linked_chunks_replaces_duplicate_document_slot():
+    picked = [
+        (_row(1, "faq", "faq"), 0.9),
+        (_row(2, "settings", "settings a"), 0.8),
+        (_row(3, "settings", "settings b"), 0.7),
+    ]
+    linked = [_row(9, "wifi-guide", "WPA2/WPA3-Personal, 5 GHz", 0.86)]
+    merged = merge_linked_chunks(picked, linked, top_k=3, max_chunks_per_doc=2)
+    assert [r["doc_id"] for r, _ in merged] == ["faq", "settings", "wifi-guide"]
+
+
+class LinkedDB(MultiQueryDB):
+    async def hybrid_search(self, query_embedding, query_text, filters=None, candidates=20, rrf_k=60):
+        rows = await super().hybrid_search(query_embedding, query_text, filters, candidates, rrf_k)
+        rows = [dict(r) for r in rows]
+        for r in rows:
+            if r["doc_id"] == "mobility":
+                r["doc_id"] = "hc:en-us:100"
+                r["content"] = r["content"] + " See [Guide](https://help.example.com/hc/en-us/articles/900)."
+        return rows
+
+    async def chunks_for_articles(self, doc_ids, query_embedding):
+        self.linked_calls = getattr(self, "linked_calls", []) + [list(doc_ids)]
+        return [
+            _row(90, "hc:en-us:900", "Recommended: 5 GHz / 6 GHz, WPA2-Personal AES, above -60 dBm.", 0.86),
+            _row(91, "hc:en-us:900", "Dedicated network setup.", 0.80),
+        ]
+
+
+def test_retrieve_expands_linked_articles(client):
+    db, emb = LinkedDB(), CountingEmbedder()
+    _wire(client, db, emb)
+    resp = client.post("/v1/retrieve", json={"query": HARD_QUERY, "top_k": 8, "rerank": False})
+    assert resp.status_code == 200, resp.text
+    chunks = resp.json()["chunks"]
+    docs = [c["doc_id"] for c in chunks]
+    assert "hc:en-us:900" in docs
+    assert docs.count("hc:en-us:900") == 2  # up to max_chunks_per_doc
+    assert len(chunks) <= 8
+    assert db.linked_calls and db.linked_calls[0] == ["hc:en-us:900"]

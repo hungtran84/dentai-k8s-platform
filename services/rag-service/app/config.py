@@ -56,6 +56,17 @@ class Settings(BaseSettings):
     default_top_k: int = 5
     default_min_score: float = 0.0
     rrf_k: int = 60
+    # Diversity: at most this many chunks from the same document in one result set.
+    max_chunks_per_doc: int = Field(
+        default=2, ge=1, le=20, validation_alias="RAG_MAX_CHUNKS_PER_DOC"
+    )
+    # Split long compound questions into sub-queries and fuse results with RRF.
+    multi_query_enabled: bool = True
+    # Follow help-center article links found in the top retrieved chunks and add the
+    # best chunk of up to ``linked_article_max`` referenced articles.
+    linked_article_expansion: bool = True
+    linked_article_source_chunks: int = 3
+    linked_article_max: int = 2
 
     # --- Ingestion ---------------------------------------------------------
     ingest_sources: str = "local"  # comma-separated: local, help_center

@@ -22,6 +22,8 @@ data:
   BEDROCK_EMBEDDING_MODEL_ID: "amazon.titan-embed-text-v2:0"
   BEDROCK_RERANK_MODEL_ID: "cohere.rerank-v3-5:0"
   RETRIEVAL_CANDIDATES: "20"
+  # Max chunks returned from the same document (diversity across articles).
+  RAG_MAX_CHUNKS_PER_DOC: "2"
   DEFAULT_TOP_K: "5"
   CACHE_TTL_SECONDS: "3600"
   EMBEDDING_CACHE_TTL_SECONDS: "86400"

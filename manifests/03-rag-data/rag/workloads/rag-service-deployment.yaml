@@ -58,7 +58,7 @@ spec:
       containers:
         - name: rag-service
           # Build multi-arch (linux/arm64) from services/rag-service/Dockerfile
-          image: ghcr.io/hungtran84/dentai-rag-service:0.1.2
+          image: ghcr.io/hungtran84/dentai-rag-service:0.1.3
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
