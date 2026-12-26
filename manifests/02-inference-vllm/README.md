@@ -18,4 +18,4 @@ For a single NVIDIA T4 16GB node (`gpu-spot`, amd64) serving RAG Q&A:
 
 Request path: client → `litellm:4000` → `keda-add-ons-http-interceptor-proxy.keda:8080` → `vllm-qwen3:8000`.
 
-Cold start from zero on a fresh GPU node is ~8–9 minutes (node provisioning + ~9.6GB image pull + weight download/load), so interceptor/gateway timeouts are set to 900s. Weights live on `emptyDir`, so every scale-from-zero re-downloads them from Hugging Face.
+With regional ECR image mirroring + same-region S3 weight pre-staging via `s5cmd` initContainer + EKS Pod Identity, `Qwen/Qwen3-8B-AWQ` (5.7 GiB) downloads in ~46s and loads in ~44s; image pull/unpack (~9.6 GB compressed on 4-vCPU `g4dn.xlarge`) remains ~4.8 min, bringing total cold start to ~7.5–8 min (or ~2–3 min with a pre-baked AMI / EBS snapshot). Interceptor/gateway timeouts stay at 900s.
